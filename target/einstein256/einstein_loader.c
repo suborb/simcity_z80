@@ -77,7 +77,7 @@ void einstein_load_base(void)
 /* (Called from the resident code: the overlay in the window is replaced, so nothing in an overlay may be running.) */
 void plat_overlay_load(uint8_t overlay)
 {
-    if (overlay)
+    if (overlay == 1)                           /* (0 the game's, 1 the modal one; 2, the file dialogues, are in the game overlay here) */
         vram_transfer(VRAM_STAGE + game_len, modal_len, 0);
     else
         vram_transfer(VRAM_STAGE, game_len, 0);
