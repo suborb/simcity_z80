@@ -55,6 +55,7 @@ The following targets are available.
 | Mitsubishi Multi8 | CPC | ST (PSG) | tape | no | no | 4/4/4 |
 | MSX2 | ST | ST (PSG) | disc | yes | no | 8/10/8 |
 | NEC PC-6001mkII | ZX | custom (PSG) | disc | no | no | 4/4/4 |
+| NEC PC-8001mkII | ZX | none | disc | no | no | 4/4/4 |
 | NEC PC-88 | CPC | none | disc | no | no | 4/4/4 |
 | Sam Coupe | ST | ST (SAA 1099) | disc | yes | yes | 8/10/8 |
 | Samsung SPC-1000 | ZX | ST (AY) | tape | no | no | 4/4/4 |

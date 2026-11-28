@@ -69,6 +69,7 @@ SMC777 = build/smc777/simcity.d88
 MZ800 = build/mz800/simcity.d88
 PASOPIA7 = build/pasopia7/simcity.dsk
 PC6001MK2 = build/pc6001mk2/simcity.d88
+PC8001MK2 = build/pc8001mk2/simcity.d88
 LYNXDISC = build/lynx/simcity.ldf
 SAM    = build/sam/simcity.mgt
 ZXN   = build/zxn/simcity.nex
@@ -83,12 +84,12 @@ TESTK  = build/testnative/simcity.bin
 TESTA  = build/testart/simcity.bin
 TESTSC = build/testscroll/simcity.bin
 
-.PHONY: mk2demo all dist aqplus z88rom zx multi8 pc88 x1 x1turboz spc1000 spc1500 msx2 einstein256 cpm pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 pc6001mk2 sam zxn zxn-debug amiga-scenarios test testpanel testmodal testnarrow testsprites testoverlay testhires testnative testart testscroll check golden uitest tiletest z88test deadcode clean
+.PHONY: mk2demo all dist aqplus z88rom zx multi8 pc88 x1 x1turboz spc1000 spc1500 msx2 einstein256 cpm pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 pc6001mk2 pc8001mk2 sam zxn zxn-debug amiga-scenarios test testpanel testmodal testnarrow testsprites testoverlay testhires testnative testart testscroll check golden uitest tiletest z88test deadcode clean
 
-all: aqplus z88rom zx multi8 pc88 pc6001mk2 x1 spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
+all: aqplus z88rom zx multi8 pc88 pc6001mk2 pc8001mk2 x1 spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
 
 # The zip files for distribution, one for each machine (build/dist/; tools/make_dist.py)
-dist: aqplus z88rom multi8 pc88 pc6001mk2 x1 x1turboz spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
+dist: aqplus z88rom multi8 pc88 pc6001mk2 pc8001mk2 x1 x1turboz spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
 	python3 tools/make_dist.py
 
 aqplus: $(AQPLUS)
@@ -110,6 +111,7 @@ smc777: $(SMC777)
 mz800: $(MZ800)
 pasopia7: $(PASOPIA7)
 pc6001mk2: $(PC6001MK2)
+pc8001mk2: $(PC8001MK2)
 lynx:   $(LYNXDISC)
 sam:    $(SAM)
 zxn:   $(ZXN)
@@ -318,6 +320,25 @@ $(PC6001MK2): $(DEPS) target/pc6001mk2/mmap.inc
 	    echo "pc6001mk2: the program and its data end at $$dtail, the uninitialised data at $$tail, the overlays are $$g (game), $$mo (modal), $$fo (file), $$so (start-up) and $$eo (evaluation) bytes in the window at $(PC6001MK2_WINDOW) (the stack is under \$$C000)"; \
 	    [ $$(( 0x$$tail )) -le $$(( $(PC6001MK2_WINDOW) )) ] || { echo "the uninitialised data runs into the overlay window: raise PC6001MK2_WINDOW here and in target/pc6001mk2/mmap.inc"; rm -f $@; exit 1; }; \
 	    [ $$(( $(PC6001MK2_WINDOW) + big )) -le $$(( $(PC6001MK2_TOP) )) ] || { echo "the overlay window runs into the stack"; rm -f $@; exit 1; }
+
+# The NEC PC-8001mkII on a boot disc (z88dk +pc8001 -subtype=disk: the ROM is switched out, the boot sector reads the flat image at $0000 and runs it).  The 320x200 mode of one plane at $8000, two bits
+# a pixel, as the PC-6001mkII's 40 x 25 cells with its art (target/pc8001mk2/plat_pc8001mk2.asm); the plane is paged in only by the routines of code_driver, which must be below $8000.  The program is
+# in one piece (no overlays): the image must end below the text screen's DMA buffer ($F300) and the save slots start at track 20 (target/pc8001mk2/plat_files.c: DATA_TRACK).
+PC8001MK2_DATA_TRACK = 20
+PC8001MK2_PLATFORM = target/pc8001mk2/plat_pc8001mk2.c target/pc8001mk2/plat_pc8001mk2.asm target/pc8001mk2/plat_input.asm target/pc8001mk2/plat_minimap.asm target/pc8001mk2/plat_sprite.asm target/pc8001mk2/plat_minimap.c target/pc8001mk2/plat_files.c target/pc8001mk2/plat_text.c
+build/pc8001mk2/dbl.bin: tools/make_dbl_table.py
+	@mkdir -p $(@D)
+	python3 tools/make_dbl_table.py $@
+$(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin
+	@mkdir -p $(@D)
+	$(ZCC) +pc8001 -subtype=disk -create-app $(COMMON) -pragma-include:target/pc8001mk2/zpragma.inc -Itarget/pc8001mk2 -Ca-Itarget/pc8001mk2 \
+	    -DTARGET_PC8001MK2 -Ca-DTARGET_PC8001MK2 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DFMT_WIDTH=40 $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(PC8001MK2_PLATFORM) -o $(@D)/simcity
+	@dtail=`sed -n 's/^__DATA_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; tail=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
+	    ctail=`sed -n 's/^__code_driver_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
+	    echo "pc8001mk2: the program and its data end at $$dtail, the uninitialised data at $$tail (the stack is under \$$F300), the drawing code ends at $$ctail"; \
+	    [ $$(( 0x$$ctail )) -le 32768 ] || { echo "the drawing code (section code_driver) ends at $$ctail, past the plane's window at $$8000"; rm -f $@; exit 1; }; \
+	    [ $$(( 0x$$tail )) -le $$(( 0xF000 )) ] || { echo "the uninitialised data runs into the stack"; rm -f $@; exit 1; }; \
+	    [ $$(( ( 0x$$dtail + 255 ) / 256 )) -le $$(( $(PC8001MK2_DATA_TRACK) * 16 )) ] || { echo "the program runs into the save slots (track $(PC8001MK2_DATA_TRACK))"; rm -f $@; exit 1; }
 
 # The Sharp MZ-800 (z88dk +mz800: a boot disc, the IPL reads the program to $1200 and moves it to $2000).  The 320x200 screen of two bit planes (the art of the PC-6001mkII), the video RAM
 # paged in at $8000-$9FFF only while something is drawn: the drawing code (section code_driver: the platform's asm) must end below $8000 (checked); the sound is the SN76489 (target/mz800/plat_sound.asm).

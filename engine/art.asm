@@ -59,7 +59,11 @@ view_udgs:
         IFDEF   TARGET_MZ800                    ; (the same four pens as the PC-6001mkII)
         BINARY  "assets/map_art_mk2.bin"
         ELSE
+        IFDEF   TARGET_PC8001MK2                ; (so is the PC-8001mkII's)
+        BINARY  "assets/map_art_mk2.bin"
+        ELSE
         BINARY  "assets/map_art.bin"
+        ENDIF
         ENDIF
         ENDIF
         ENDIF
