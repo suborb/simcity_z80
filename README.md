@@ -52,12 +52,12 @@ The following targets are available.
 | Cambridge z88 | ZX | 1-bit | RAM filing | no | no | 4/4/4 |
 | Camputers Lynx 128K | CPC | ST (DAC) | disc | no | no | 4/4/4 |
 | Casio FP-1100 | CPC | none | disc | no | no | 4/4/4 |
-| Mitsubishi Multi8 | CPC | ST (PSG) | tape | no | no | 4/4/4 |
+| Mitsubishi Multi8 | CPC | ST (PSG) | tape | no | no | 8/10/8 |
 | MSX2 | ST | ST (PSG) | disc | yes | no | 8/10/8 |
 | NEC PC-6001mkII | ZX | custom (PSG) | disc | no | no | 4/4/4 |
 | NEC PC-8001mkII | ZX | none | disc | no | no | 4/4/4 |
 | NEC PC-8001mkIISR (V2 mode) | CPC | ST (YM2203 SSG) | disc | no | no | 8/10/8 |
-| NEC PC-88 | CPC | none | disc | no | no | 4/4/4 |
+| NEC PC-88 | CPC | none | disc | no | no | 8/10/8 |
 | Sam Coupe | ST | ST (SAA 1099) | disc | yes | yes | 8/10/8 |
 | Samsung SPC-1000 | ZX | ST (AY) | tape | no | no | 4/4/4 |
 | Samsung SPC-1500 | CPC | ST (AY) | tape | no | no | 4/4/4 |

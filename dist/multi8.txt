@@ -6,7 +6,9 @@ machine's 64 KB RAM mode.  Saving a city writes it to tape, and loading
 one reads it back; press Esc to cancel a tape operation.
 
 The game draws in the 640 x 200 colour mode, with the planes paged in
-over $8000, and uses the PSG for sound effects.
+over $8000, and uses the PSG for sound effects.  It has the Amstrad CPC
+game's finer growth of the zones (eight residential, ten commercial and
+eight industrial stages).
 
 To load from BASIC enter:
 

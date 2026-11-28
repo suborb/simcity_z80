@@ -183,16 +183,29 @@ build/common/tiles_640x200_3bpp.bin: $(TILES_STAMP) assets/$(TILESET)_tiles.bin 
 build/common/minitiles_640x200_3bpp.bin: $(TILES_STAMP) assets/$(TILESET)_tiles.bin $(TILES_TOOL)
 	python3 $(TILES_TOOL) assets/$(TILESET)_tiles.bin $(TILES_ARGS) --mini $@
 
+# The pictures in the CPC game's numbering, one for every growth level of a zone (the engine's FINE_ZONE_LEVELS: 8/10/8 R/C/I levels, 471 pictures) for the
+# targets that build with it (PC88_FINE, MULTI8_FINE; 0 has the Spectrum's 4/4/4 and 345).  Saves are not interchangeable between the two.
+build/common/fine_tiles_640x200_3bpp.bin: $(TILES_STAMP) assets/$(TILESET)_tiles.bin $(TILES_TOOL)
+	python3 $(TILES_TOOL) assets/$(TILESET)_tiles.bin $(TILES_ARGS) --numbering cpc --planes $@
+
 # The Mitsubishi Multi 8 in its all-RAM mode: the code in the low 32 KB, the uninitialised data under the video planes.
 # The image (code, data and the baked pictures) is loaded as one block from $0000.  The uninitialised data runs on from it
 # (CRT_TRIM_BSS: it is not on the tape: its 16 KB of map and mini maps, and the cache of what each cell shows) and must end
 # below the doubling table at $F800, which has the stack above it.
 MULTI8_TABLE = 0xF800
+MULTI8_FINE ?= 1
+ifeq ($(MULTI8_FINE),1)
+MULTI8_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+MULTI8_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+MULTI8_FINE_FLAGS =
+MULTI8_TILES = build/common/tiles_640x200_3bpp.bin
+endif
 
-$(MULTI8): $(DEPS) build/common/tiles_640x200_3bpp.bin
+$(MULTI8): $(DEPS) $(MULTI8_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +multi8 -subtype=64k -create-app $(COMMON) -pragma-include:target/multi8/zpragma.inc \
-	    -Itarget/multi8 -DTARGET_MULTI8 -Ca-DTARGET_MULTI8 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_ADDR_PORT=24 -Ca-DAY_DATA_PORT=25 -Ca-DAY_SCALE $(GAME) $(ENTROPY) $(MENU) target/multi8/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(MULTI8_PLATFORM) -o $(@D)/simcity
+	    -Itarget/multi8 -DTARGET_MULTI8 -Ca-DTARGET_MULTI8 $(MULTI8_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_ADDR_PORT=24 -Ca-DAY_DATA_PORT=25 -Ca-DAY_SCALE $(GAME) $(ENTROPY) $(MENU) target/multi8/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(MULTI8_PLATFORM) -o $(@D)/simcity
 	@size=`wc -c < $(@D)/simcity.bin`; end=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
 	    echo "multi8 image: $$size bytes (the uninitialised data ends at $$(printf '%X' $$(( 0x$$end ))), the table is at $$(printf '%X' $$(( $(MULTI8_TABLE) ))))"; \
 	    [ $$(( 0x$$end )) -le $$(( $(MULTI8_TABLE) )) ] || { echo "the uninitialised data runs into the doubling table"; rm -f $@; exit 1; }
@@ -206,10 +219,19 @@ PC88_BSS = 0xB600
 PC88_CLIB ?=                    # -clib=v1: no ALU, for the original PC-8801 (plane by plane)
 PC88_IMAGE_LIMIT = 0xB100       # (the doubling table is at $B100-$B2FF, and the stack gets the rest, down from the uninitialised data)
 
-$(PC88): $(DEPS) build/common/tiles_640x200_3bpp.bin
+PC88_FINE ?= 1
+ifeq ($(PC88_FINE),1)
+PC88_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+PC88_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+PC88_FINE_FLAGS =
+PC88_TILES = build/common/tiles_640x200_3bpp.bin
+endif
+
+$(PC88): $(DEPS) $(PC88_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +pc88 -subtype=disk $(PC88_CLIB) -create-app $(COMMON) -pragma-include:target/pc88/zpragma.inc \
-	    -Itarget/pc88 -DTARGET_PC88 -Ca-DTARGET_PC88 -Ca-DHAVE_MINIMAP_SQUARE -Ca-D__crt_org_bss=$(PC88_BSS) $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC88_PLATFORM) -o $(@D)/simcity.bin
+	    -Itarget/pc88 -DTARGET_PC88 -Ca-DTARGET_PC88 $(PC88_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-D__crt_org_bss=$(PC88_BSS) $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC88_PLATFORM) -o $(@D)/simcity.bin
 	@size=`wc -c < $(@D)/simcity.bin`; echo "pc88 image: $$size bytes (limit $$(( $(PC88_IMAGE_LIMIT) )))"; \
 	    [ $$size -le $$(( $(PC88_IMAGE_LIMIT) )) ] || { echo "the image runs into the stack"; rm -f $@; exit 1; }
 	@# the placer's variables must be in the low RAM: the screen is paged over $$C000-$$FFFF while it draws
