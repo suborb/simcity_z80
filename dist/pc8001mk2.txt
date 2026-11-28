@@ -14,8 +14,10 @@ and loaded from the same disk, in one of six slots after the game itself (so
 the disk must not be write protected, and the image file is changed when you
 save).  The map is 96 x 96 squares and there are no scenarios.
 
-This has been run in Takeda's mkII emulation; a real mkII and its disk unit
-are untested.
+This has been run in Takeda's mkII emulation, and the same disk runs in
+Takeda's PC-8001mkIISR emulation (in its mkII compatible mode, with the same
+four colours and no sound); a real mkII or mkIISR and the disk unit are
+untested.
 
 Keys
 ----

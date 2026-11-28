@@ -89,6 +89,9 @@ echo
 echo "== PC-8801 placer: plane paging and the ALU, V1 and V2"
 python3 test/pc88/run.py
 echo
+echo "== PC-8001mkIISR sound wiring: the YM2203's timer B clock and the effects' register writes"
+python3 test/pc8001sr/sound_test.py
+echo
 echo "== PC-8801 file routines and the file name editor (a disk in memory, scripted keys)"
 python3 test/pc88/files.py
 echo

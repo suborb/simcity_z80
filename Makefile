@@ -70,6 +70,7 @@ MZ800 = build/mz800/simcity.d88
 PASOPIA7 = build/pasopia7/simcity.dsk
 PC6001MK2 = build/pc6001mk2/simcity.d88
 PC8001MK2 = build/pc8001mk2/simcity.d88
+PC8001SR = build/pc8001sr/simcity.d88
 LYNXDISC = build/lynx/simcity.ldf
 SAM    = build/sam/simcity.mgt
 ZXN   = build/zxn/simcity.nex
@@ -84,12 +85,12 @@ TESTK  = build/testnative/simcity.bin
 TESTA  = build/testart/simcity.bin
 TESTSC = build/testscroll/simcity.bin
 
-.PHONY: mk2demo all dist aqplus z88rom zx multi8 pc88 x1 x1turboz spc1000 spc1500 msx2 einstein256 cpm pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 pc6001mk2 pc8001mk2 sam zxn zxn-debug amiga-scenarios test testpanel testmodal testnarrow testsprites testoverlay testhires testnative testart testscroll check golden uitest tiletest z88test deadcode clean
+.PHONY: mk2demo all dist aqplus z88rom zx multi8 pc88 x1 x1turboz spc1000 spc1500 msx2 einstein256 cpm pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 pc6001mk2 pc8001mk2 pc8001sr sam zxn zxn-debug amiga-scenarios test testpanel testmodal testnarrow testsprites testoverlay testhires testnative testart testscroll check golden uitest tiletest z88test deadcode clean
 
-all: aqplus z88rom zx multi8 pc88 pc6001mk2 pc8001mk2 x1 spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
+all: aqplus z88rom zx multi8 pc88 pc6001mk2 pc8001mk2 pc8001sr x1 spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
 
 # The zip files for distribution, one for each machine (build/dist/; tools/make_dist.py)
-dist: aqplus z88rom multi8 pc88 pc6001mk2 pc8001mk2 x1 x1turboz spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
+dist: aqplus z88rom multi8 pc88 pc6001mk2 pc8001mk2 pc8001sr x1 x1turboz spc1000 spc1500 msx2 einstein256 pcw fp1100 mz2500 mz800 smc777 lynx pasopia7 sam zxn
 	python3 tools/make_dist.py
 
 aqplus: $(AQPLUS)
@@ -112,6 +113,7 @@ mz800: $(MZ800)
 pasopia7: $(PASOPIA7)
 pc6001mk2: $(PC6001MK2)
 pc8001mk2: $(PC8001MK2)
+pc8001sr: $(PC8001SR)
 lynx:   $(LYNXDISC)
 sam:    $(SAM)
 zxn:   $(ZXN)
@@ -338,6 +340,41 @@ $(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin
 	    echo "pc8001mk2: the program and its data end at $$dtail, the uninitialised data at $$tail (the stack is under \$$F300), the drawing code ends at $$ctail"; \
 	    [ $$(( 0x$$ctail )) -le 32768 ] || { echo "the drawing code (section code_driver) ends at $$ctail, past the plane's window at $$8000"; rm -f $@; exit 1; }; \
 	    [ $$(( 0x$$tail )) -le $$(( 0xF000 )) ] || { echo "the uninitialised data runs into the stack"; rm -f $@; exit 1; }; \
+	    [ $$(( ( 0x$$dtail + 255 ) / 256 )) -le $$(( $(PC8001MK2_DATA_TRACK) * 16 )) ] || { echo "the program runs into the save slots (track $(PC8001MK2_DATA_TRACK))"; rm -f $@; exit 1; }
+
+# The NEC PC-8001mkIISR in its own (V2) mode, on the same boot disc as the mkII's (z88dk +pc8001 -subtype=disk).  The screen is the PC-8801's three planes and ALU at $8000-$BFFF
+# (target/pc8001sr/plat_pc8001sr.asm is the PC-8801's placer): it and the baked pictures are in code_driver, at the start of the image, which must end below $8000.  The uninitialised
+# data runs under the window (used only with RAM paged in), the doubling table is at $FC00 and the stack (512 bytes) is the top of memory.  It shares the PC-8801's pictures and the mkII's files.
+PC8001SR_TABLE = 0xFC00
+PC8001SR_PLATFORM = target/pc8001sr/plat_pc8001sr.c target/pc8001sr/plat_pc8001sr.asm target/pc8001mk2/plat_input.asm target/pc8001mk2/plat_files.c target/common/plat_charts.c target/common/minimap_key_3bpp.c target/common/plat_icons.c
+# SR_FINE=1 (the default): a picture for every growth level of a zone, the CPC game's 8/10/8 R/C/I levels and its 471 pictures (the engine's FINE_ZONE_LEVELS); SR_FINE=0 has the Spectrum's 4/4/4
+# and 345 (and 3 KB more room).  Saves are not interchangeable between the two.  With 1 the uninitialised data ends just under the doubling table: the Makefile checks it.
+SR_FINE ?= 1
+ifeq ($(SR_FINE),1)
+SR_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+SR_NUMBERING = cpc
+else
+SR_FINE_FLAGS =
+SR_NUMBERING = ours
+endif
+SR_TILES_STAMP = build/pc8001sr/.tiles-$(SR_NUMBERING)
+$(SR_TILES_STAMP):
+	@mkdir -p $(@D)
+	@rm -f build/pc8001sr/.tiles-* build/pc8001sr/tiles_640x200_3bpp.bin
+	@touch $@
+
+build/pc8001sr/tiles_640x200_3bpp.bin: $(SR_TILES_STAMP) tools/extract_cpc_tiles.py assets/cpc_tiles.bin
+	python3 tools/extract_cpc_tiles.py assets/cpc_tiles.bin --numbering $(SR_NUMBERING) --planes $@
+
+$(PC8001SR): $(DEPS) build/pc8001sr/tiles_640x200_3bpp.bin
+	@mkdir -p $(@D)
+	$(ZCC) +pc8001 -subtype=disk -create-app $(COMMON) -pragma-define:PC8001_BOOT_PRINT=0x0EA4 -pragma-include:target/pc8001sr/zpragma.inc -Itarget/pc8001sr -Ca-Itarget/pc8001sr \
+	    $(SR_FINE_FLAGS) -DTARGET_PC8001SR -Ca-DTARGET_PC8001SR -Ca-DHAVE_MINIMAP_SQUARE -Ca-DFMT_WIDTH=40 -Ca-DHAVE_SOUND -Ca-DAY_SCALE -Ca-DAY_DIV2 -Ca-DAY_OPN -Ca-DAY_ADDR_PORT=0x44 -Ca-DAY_DATA_PORT=0x45 $(GAME) $(ENTROPY) $(MENU) target/pc8001sr/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC8001SR_PLATFORM) -o $(@D)/simcity
+	@dtail=`sed -n 's/^__DATA_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; tail=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
+	    ctail=`sed -n 's/^__code_driver_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
+	    echo "pc8001sr: the program and its data end at $$dtail, the uninitialised data at $$tail (the doubling table is at $(PC8001SR_TABLE)), the placer and its pictures end at $$ctail"; \
+	    [ $$(( 0x$$ctail )) -le 32768 ] || { echo "the placer (section code_driver) ends at $$ctail, past the planes' window at $$8000"; rm -f $@; exit 1; }; \
+	    [ $$(( 0x$$tail )) -le $$(( $(PC8001SR_TABLE) )) ] || { echo "the uninitialised data runs into the doubling table"; rm -f $@; exit 1; }; \
 	    [ $$(( ( 0x$$dtail + 255 ) / 256 )) -le $$(( $(PC8001MK2_DATA_TRACK) * 16 )) ] || { echo "the program runs into the save slots (track $(PC8001MK2_DATA_TRACK))"; rm -f $@; exit 1; }
 
 # The Sharp MZ-800 (z88dk +mz800: a boot disc, the IPL reads the program to $1200 and moves it to $2000).  The 320x200 screen of two bit planes (the art of the PC-6001mkII), the video RAM

@@ -1,0 +1,37 @@
+Running it
+----------
+simcity.d88 is a disk image for an NEC PC-8001mkIISR with a disk unit (a 5.25
+inch disk, one side, 40 tracks).  The machine must be in its own mode (V2: the
+DIP switch that picks N80SR BASIC, whose ROM is the one this disk expects).
+Put the disk in the first drive and reset the machine (or start the emulator
+with it in the first drive): it boots straight into the game, with no BASIC or
+other disk needed, and shows "z88dk PC-8001 bootstrap loading" and a line of
+dots, one for each track, as it loads.  It will not boot in the mkII mode (V1)
+or on a PC-8001mkII: the PC-8001mkII has its own disk, simcity.d88 of that
+machine.
+
+The game uses the SR's 640 x 200 screen in eight colours as a grid of 40 by 25
+cells, with its effects on the YM2203's sound chip, and the Amstrad CPC game's
+finer growth of the zones (eight residential, ten commercial and eight
+industrial stages).  Cities are saved to and
+loaded from the same disk, in one of six slots after the game itself (so the
+disk must not be write protected, and the image file is changed when you
+save).  The map is 96 x 96 squares and there are no scenarios.
+
+This has been run in Takeda's PC-8001mkIISR emulation; a real machine and its
+disk unit are untested.
+
+Keys
+----
+  Cursor keys     move the cursor one square (the machine has up and right: shift
+                  with them for down and left)
+  Q A O P         up, down, left, right (shifted: eight squares)
+  Space           build with the tool
+  , .             the previous and next tool
+  0 - 9           choose a tool by its number
+  H               pause or run
+  + -             faster, slower
+  M               the next mini map (X goes back to the city)
+  B               the budget            V   the evaluation
+  S               save the city         L   load a city
+  X               the game menu: new city, options, disasters

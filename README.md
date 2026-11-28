@@ -56,6 +56,7 @@ The following targets are available.
 | MSX2 | ST | ST (PSG) | disc | yes | no | 8/10/8 |
 | NEC PC-6001mkII | ZX | custom (PSG) | disc | no | no | 4/4/4 |
 | NEC PC-8001mkII | ZX | none | disc | no | no | 4/4/4 |
+| NEC PC-8001mkIISR (V2 mode) | CPC | ST (YM2203 SSG) | disc | no | no | 8/10/8 |
 | NEC PC-88 | CPC | none | disc | no | no | 4/4/4 |
 | Sam Coupe | ST | ST (SAA 1099) | disc | yes | yes | 8/10/8 |
 | Samsung SPC-1000 | ZX | ST (AY) | tape | no | no | 4/4/4 |
@@ -91,7 +92,7 @@ The Sharp X1 Turbo uses the regular X1 build (`make x1`) and its 8-colour graphi
 | `assets/` | Binary art and sound data used by the targets (tiles, icons, `st_sounds.bin`). |
 | `tools/` | `extract_text.py` (generate `ui/text.h` and `ui/text.c`), `find_dead.py`, `make_map_art.py`, `make_z88_icons.py`, the `extract_*` and `make_*assets` scripts that build `assets/` from the Atari ST and CPC versions (the ST sound effects are packed by `extract_st_sounds.py` and played by `target/common/ay_sfx.asm`). |
 | `Makefile` | Builds every platform (`make zx`, `make aqplus`, ...) and runs the tests (`make check`). |
-| `test/` | `run_all.sh` runs everything (the SAM MAME tests only when `SAM_MAME` is set, the Next's JNext tests only when `JNEXT` is; the Lynx's `test/lynx/*_test.py` run under z88dk-ticks on z88dk's `lib/ticks/memory/lynx.lua` and `wd1793.lua`, and `test/lynx/roundtrip.sh` is the MAME save/load check; the Pasopia 7's `test/pasopia7/*_test.py` run on z88dk's `lib/ticks/memory/pasopia7.lua` and `upd765.lua`; the PC-6001mkII's `test/pc6001mk2/*_test.py` run on z88dk's `lib/ticks/memory/pc6001mk2.lua`; the MZ-800's `test/mz800/*_test.py` run on z88dk's `lib/ticks/memory/mz800.lua`, and the ones that boot the game need the 16 KB MZ-800 monitor ROM, `MZ800_ROM`). |
+| `test/` | `run_all.sh` runs everything (the SAM MAME tests only when `SAM_MAME` is set, the Next's JNext tests only when `JNEXT` is; the Lynx's `test/lynx/*_test.py` run under z88dk-ticks on z88dk's `lib/ticks/memory/lynx.lua` and `wd1793.lua`, and `test/lynx/roundtrip.sh` is the MAME save/load check; the Pasopia 7's `test/pasopia7/*_test.py` run on z88dk's `lib/ticks/memory/pasopia7.lua` and `upd765.lua`; the PC-6001mkII's `test/pc6001mk2/*_test.py` run on z88dk's `lib/ticks/memory/pc6001mk2.lua`; the PC-8001mkIISR's `test/pc8001sr/sound_test.py` checks its sound wiring under z88dk-ticks; the MZ-800's `test/mz800/*_test.py` run on z88dk's `lib/ticks/memory/mz800.lua`, and the ones that boot the game need the 16 KB MZ-800 monitor ROM, `MZ800_ROM`). |
 | `PORTING.md` | Strategy, status and plan. |
 
 ### Building and testing
