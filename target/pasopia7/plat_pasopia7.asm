@@ -34,10 +34,15 @@
         defc    WOFF = 2
         defc    WIN = $8000
         defc    SPARE = $A000           ; window offset $2000: past the 8000 bytes that are displayed
-        defc    FONT = SPARE + 2760     ; the 96 glyphs, 8 bytes each (in all three planes)
-        defc    ICONS = SPARE + 3528    ; the tool icons: four cells of 16 bytes each (blue plane)
-        defc    ART_B_LEN = 4424
-        defc    ART_RG_LEN = 2760
+        IFDEF   FINE_ZONE_LEVELS        ; 471 pictures, 8 bytes each in a plane
+        defc    PICS = 471
+        ELSE
+        defc    PICS = 345
+        ENDIF
+        defc    FONT = SPARE + PICS * 8 ; the 96 glyphs, 8 bytes each (in all three planes)
+        defc    ICONS = FONT + 768      ; the tool icons: four cells of 16 bytes each (blue plane)
+        defc    ART_B_LEN = PICS * 8 + 768 + 896
+        defc    ART_RG_LEN = PICS * 8
         defc    PL_B = $11
         defc    PL_R = $22
         defc    PL_G = $44

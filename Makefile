@@ -344,13 +344,23 @@ PASOPIA7_SLOT0 = 23             # the first track of the save slots (plat_pasopi
 PASOPIA7_TOP = 0xFA00           # the uninitialised data must end below this: the stack is under $FF00
 PASOPIA7_PLATFORM = target/pasopia7/plat_time.asm target/pasopia7/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm target/pasopia7/plat_pasopia7.asm $(if $(filter 1,$(PASOPIA7_FILES)),target/pasopia7/plat_pasopia7_files.asm) target/common/plat_charts.c target/common/minimap_key_3bpp.c target/common/plat_icons.c
 
-build/pasopia7/art.bin: build/common/tiles_640x200_3bpp.bin assets/font_8x8_bbc_system.bin assets/cpc_icons.bin tools/pasopia7_art.py
+# PASOPIA7_FINE=1 (the default): the CPC game's 8/10/8 zone levels and its 471 pictures (the engine's FINE_ZONE_LEVELS); 0 has the Spectrum's 4/4/4 and 345.  Saves are not interchangeable.
+PASOPIA7_FINE ?= 1
+ifeq ($(PASOPIA7_FINE),1)
+PASOPIA7_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+PASOPIA7_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+PASOPIA7_FINE_FLAGS =
+PASOPIA7_TILES = build/common/tiles_640x200_3bpp.bin
+endif
+
+build/pasopia7/art.bin: $(PASOPIA7_TILES) assets/font_8x8_bbc_system.bin assets/cpc_icons.bin tools/pasopia7_art.py
 	@mkdir -p $(@D)
-	python3 tools/pasopia7_art.py build/common/tiles_640x200_3bpp.bin assets/font_8x8_bbc_system.bin assets/cpc_icons.bin $@
+	python3 tools/pasopia7_art.py $(PASOPIA7_TILES) assets/font_8x8_bbc_system.bin assets/cpc_icons.bin $@
 
 $(PASOPIA7): $(DEPS) build/pasopia7/art.bin
 	@mkdir -p $(@D)
-	$(ZCC) +pasopia7 -create-app $(COMMON) -pragma-include:target/pasopia7/zpragma.inc -pragma-define:CRT_ORG_BSS=$(PASOPIA7_BSS) -Itarget/pasopia7 -DTARGET_PASOPIA7 -Ca-DTARGET_PASOPIA7 \
+	$(ZCC) +pasopia7 -create-app $(COMMON) -pragma-include:target/pasopia7/zpragma.inc -pragma-define:CRT_ORG_BSS=$(PASOPIA7_BSS) -Itarget/pasopia7 -DTARGET_PASOPIA7 -Ca-DTARGET_PASOPIA7 $(PASOPIA7_FINE_FLAGS) \
 	    $(if $(filter 1,$(PASOPIA7_FILES)),,-DNO_FILES -Ca-DNO_FILES) -Ca-DSIM_YIELD_EXTRA -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_SHADOW -Ca-DAY_SHADOW_TICK \
 	    $(GAME) $(ENTROPY) $(MENU) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PASOPIA7_PLATFORM) -o $(@D)/simcity -Cz"--data build/pasopia7/art.bin"
 	@tail=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; echo "pasopia7: the program and its uninitialised data end at $$tail (the stack is under $$FF00)"; \
