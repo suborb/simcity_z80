@@ -7,8 +7,9 @@ into the game, with no CP/M or BASIC disk needed.  The image is a
 2D disk of 40 cylinders, two sides.
 
 The game takes the screen over from the machine's sub CPU: it uses the
-320 x 200 screen in eight colours as a grid of 40 by 25 cells.  There is
-no sound.  Cities are saved to and loaded from the same disk, in one of
+320 x 200 screen in eight colours as a grid of 40 by 25 cells, with the
+Amstrad CPC game's finer growth of the zones (eight residential, ten
+commercial and eight industrial stages).  There is no sound.  Cities are saved to and loaded from the same disk, in one of
 eight slots after the game itself (so the disk must not be write
 protected, and the image file is changed when you save).  The map is
 96 x 96 squares and there are no scenarios.

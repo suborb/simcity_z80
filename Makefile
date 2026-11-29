@@ -294,13 +294,22 @@ $(SMC777): $(DEPS) build/smc777/tiles4.bin assets/font_8x8_bbc_system.bin assets
 LYNX_PLATFORM = target/lynx/plat_sound.asm target/common/ay_sfx.asm target/lynx/plat_lynx.asm target/lynx/plat_lynx_files.asm target/lynx/lynx_lsec.asm target/common/plat_charts.c target/common/minimap_key_3bpp.c target/common/plat_icons.c
 LYNX_TABLES = 0xF800
 
-build/lynx/art.bin: build/common/tiles_640x200_3bpp.bin assets/font_8x8_bbc_system.bin assets/cpc_icons.bin tools/lynx_art.py
+LYNX_FINE ?= 1
+ifeq ($(LYNX_FINE),1)
+LYNX_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+LYNX_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+LYNX_FINE_FLAGS =
+LYNX_TILES = build/common/tiles_640x200_3bpp.bin
+endif
+
+build/lynx/art.bin: $(LYNX_TILES) assets/font_8x8_bbc_system.bin assets/cpc_icons.bin tools/lynx_art.py
 	@mkdir -p $(@D)
-	python3 tools/lynx_art.py build/common/tiles_640x200_3bpp.bin assets/font_8x8_bbc_system.bin assets/cpc_icons.bin $@
+	python3 tools/lynx_art.py $(LYNX_TILES) assets/font_8x8_bbc_system.bin assets/cpc_icons.bin $@
 
 $(LYNXDISC): $(DEPS) build/lynx/art.bin
 	@mkdir -p $(@D)
-	$(ZCC) +lynx -subtype=allram -create-app $(COMMON) -pragma-include:target/lynx/zpragma.inc -Itarget/lynx -DTARGET_LYNX -Ca-DTARGET_LYNX -Ca-DFMT_WIDTH=32 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_SHADOW \
+	$(ZCC) +lynx -subtype=allram -create-app $(COMMON) -pragma-include:target/lynx/zpragma.inc -Itarget/lynx -DTARGET_LYNX -Ca-DTARGET_LYNX $(LYNX_FINE_FLAGS) -Ca-DFMT_WIDTH=32 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_SHADOW \
 	    $(GAME) $(ENTROPY) $(MENU) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(LYNX_PLATFORM) -o $(@D)/simcity.bin -Cz"--data build/lynx/art.bin"
 	@tail=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; echo "lynx: the program and its uninitialised data end at $$tail (the tables are at $(LYNX_TABLES))"; \
 	    [ $$(( 0x$$tail )) -le $$(( $(LYNX_TABLES) )) ] || { echo "the uninitialised data runs into the doubling tables"; rm -f $@; exit 1; }
@@ -532,9 +541,9 @@ FP1100_PLATFORM = target/common/minimap_key_3bpp.c target/fp1100/plat_fp1100.c t
 # The sub program, assembled by z88dk's z88dk-asm7801: sub.all (both pages), the define file sub.inc (the PUBLIC labels as SUB_x DEFCs) and sub.map; the first page is cut at P1End (at most
 # 256 bytes: the JB dispatch needs the entry points in one page, and Page2 must follow it), the rest is padded to 8 bytes (fp_boot sends it 8 at a time); the loader (at most 40 bytes) runs at FP1100_LOADER.
 ASM7801 = z88dk-asm7801
-FP1100_BASE = 9000
-FP1100_BASE2 = 9100
-FP1100_PAGE = 90
+FP1100_BASE = 9C00
+FP1100_BASE2 = 9D00
+FP1100_PAGE = 9C
 FP1100_LOADER = 3A60
 fp1100_addr = $$(( 0x$$(awk '$$1=="$(1)" {print substr($$3, 2)}' build/fp1100/sub.map) - 0x$(FP1100_BASE) ))
 
@@ -557,14 +566,24 @@ build/fp1100/loader.raw: target/fp1100/loader.s.in build/fp1100/sub.inc
 build/fp1100/loader.bin: build/fp1100/loader.raw
 	@[ `wc -c < $<` -le 40 ] || { echo "the fp1100 loader is over 40 bytes"; exit 1; }; dd bs=40 conv=sync if=$< of=$@ 2> /dev/null
 
-# 345 pictures of 24 bytes and the 112 cells of the tool icons (tools/fp1100_art.py), padded to 43 sectors, each byte turned about (the leftmost pixel is bit 0 on this machine)
-build/fp1100/art.bin: build/common/tiles_640x200_3bpp.bin assets/cpc_icons.bin tools/fp1100_art.py
+# The pictures (24 bytes each: 471 with FP1100_FINE=1, the default: the CPC game's 8/10/8 zone levels, the engine's FINE_ZONE_LEVELS; 0 has the Spectrum's 4/4/4 and 345) and the 112 cells of the
+# tool icons (tools/fp1100_art.py), padded to whole sectors, each byte turned about (the leftmost pixel is bit 0 on this machine).  Saves are not interchangeable between the two.
+FP1100_FINE ?= 1
+ifeq ($(FP1100_FINE),1)
+FP1100_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+FP1100_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+FP1100_FINE_FLAGS =
+FP1100_TILES = build/common/tiles_640x200_3bpp.bin
+endif
+
+build/fp1100/art.bin: $(FP1100_TILES) assets/cpc_icons.bin tools/fp1100_art.py
 	@mkdir -p $(@D)
-	python3 tools/fp1100_art.py build/common/tiles_640x200_3bpp.bin assets/cpc_icons.bin $@
+	python3 tools/fp1100_art.py $(FP1100_TILES) assets/cpc_icons.bin $@
 
 $(FP1100): $(DEPS) build/fp1100/sub.bin build/fp1100/sub2.bin build/fp1100/loader.bin build/fp1100/sub.inc build/fp1100/art.bin
 	@mkdir -p $(@D)
-	$(ZCC) +fp1100 -subtype=allram $(COMMON) -pragma-include:target/fp1100/zpragma.inc -Itarget/fp1100 -Ca-Itarget/fp1100 -Ca-Ibuild/fp1100 -DTARGET_FP1100 -Ca-DTARGET_FP1100 -Ca-DSIM_YIELD_EXTRA -Ca-DHAVE_MINIMAP_SQUARE \
+	$(ZCC) +fp1100 -subtype=allram $(COMMON) -pragma-include:target/fp1100/zpragma.inc -Itarget/fp1100 -Ca-Itarget/fp1100 -Ca-Ibuild/fp1100 -DTARGET_FP1100 -Ca-DTARGET_FP1100 $(FP1100_FINE_FLAGS) -Ca-DSIM_YIELD_EXTRA -Ca-DHAVE_MINIMAP_SQUARE \
 	    $(FP1100_PLATFORM) $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) -o $(@D)/simcity.bin -create-app -Cz"--data build/fp1100/art.bin"
 	@size=`wc -c < $(@D)/simcity.bin`; tail=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
 	    echo "fp1100: the program is $$size bytes and with its uninitialised data ends at $$tail (the loader is at F800, gone when the program runs)"; \

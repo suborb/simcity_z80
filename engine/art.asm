@@ -39,7 +39,13 @@
         IFDEF   TARGET_PC8001SR
         defc    ART_UNREAD = 1
         ENDIF
-        IFDEF   ART_UNREAD              ; the Next, the SAM, the PC-88, the PC-8001mkIISR and the Multi 8 draw their own pictures: they number them by the art's address (art - view_tile_art) and never read the art
+        IFDEF   TARGET_LYNX
+        defc    ART_UNREAD = 1
+        ENDIF
+        IFDEF   TARGET_FP1100
+        defc    ART_UNREAD = 1
+        ENDIF
+        IFDEF   ART_UNREAD              ; the Next, the SAM, the PC-88, the PC-8001mkIISR, the Multi 8, the Lynx and the FP-1100 draw their own pictures: they number them by the art's address (art - view_tile_art) and never read the art
                                         ; itself, so only the attribute bytes are stored; the art's 2,760 bytes are an address range with nothing in it (not at 0: the SAM's cache
                                         ; holds the art's address, and an empty cache entry is 0)
         defc    view_udgs = $0100

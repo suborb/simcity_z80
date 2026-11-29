@@ -29,8 +29,9 @@ local art_path = os.getenv("FP_ART")
 if art_path then
   local f = assert(io.open(art_path, "rb")); local d = f:read("a"); f:close()
   local de = 0x4000
-  for n = 0, #d // 24 - 1 do
-    if n == 345 then de = 0xD000 end
+  local count = (#d > 43 * 256) and 471 + 112 or 345 + 112     -- (art.bin is padded to whole sectors: 43 for the 345 pictures)
+  for n = 0, count - 1 do
+    if n == count - 112 then de = 0xD000 end          -- (the last 112 are the icons)
     for k = 0, 23 do raw(de + k, d:byte(n * 24 + k + 1)) end
     de = de + 32
     if de == 0x6000 then de = 0x8000 end

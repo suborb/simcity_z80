@@ -40,8 +40,9 @@ local pics_done = false
 local function put_pictures()
   local f = assert(io.open(os.getenv("ART"), "rb")); local art = f:read("a"); f:close()
   local de = 0x4000
-  for n = 0, 456 do
-    if n == 345 then de = 0xD000 end
+  local count = (#art > 43 * 256) and 471 + 112 or 345 + 112      -- (art.bin is padded to whole sectors: 43 for the 345 pictures)
+  for n = 0, count - 1 do
+    if n == count - 112 then de = 0xD000 end
     for k = 0, 23 do sub:write_u8(de + k, art:byte(n * 24 + k + 1)) end   -- (the debugger's write does not go through the bus: no inversion)
     de = de + 32
     if de == 0x6000 then de = 0x8000 end
@@ -64,7 +65,7 @@ emu.register_frame_done(function()
   elseif phase == 2 then
     if not pics_done then
       local spc = m.devices[":sub"].state["PC"].value
-      if spc >= 0x9000 and spc < 0x9200 then put_pictures() end
+      if spc >= 0x9C00 and spc < 0x9E00 then put_pictures() end
     end
     if os.getenv("TRACEPC") and frames % 7 == 0 then print(string.format("frame %d pc %04x sp %04x", frames, cpu.state["PC"].value, cpu.state["SP"].value)) end
     local t = emu.time() - t0

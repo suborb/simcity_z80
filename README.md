@@ -50,8 +50,8 @@ The following targets are available.
 | Amstrad PCW | ZX | none | disc | no | no | 4/4/4 |
 | Aquarius+ | ZX | ST (AY) | SD (ESP32) | yes | no | 4/4/4 |
 | Cambridge z88 | ZX | 1-bit | RAM filing | no | no | 4/4/4 |
-| Camputers Lynx 128K | CPC | ST (DAC) | disc | no | no | 4/4/4 |
-| Casio FP-1100 | CPC | none | disc | no | no | 4/4/4 |
+| Camputers Lynx 128K | CPC | ST (DAC) | disc | no | no | 8/10/8 |
+| Casio FP-1100 | CPC | none | disc | no | no | 8/10/8 |
 | Mitsubishi Multi8 | CPC | ST (PSG) | tape | no | no | 8/10/8 |
 | MSX2 | ST | ST (PSG) | disc | yes | no | 8/10/8 |
 | NEC PC-6001mkII | ZX | custom (PSG) | disc | no | no | 4/4/4 |

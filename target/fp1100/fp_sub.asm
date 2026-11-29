@@ -122,11 +122,11 @@ fb_sp:  ld      a,(hl)
         ld      a,d
         or      e
         jr      nz,fb_sp
-        ld      a,SUB_ADDR & $FF              ; the second page of the program: into the video RAM at $9100, from the command that takes 8 bytes a time
+        ld      a,SUB_ADDR & $FF              ; the second page of the program: into the video RAM at BASE2 ($9D00), from the command that takes 8 bytes a time
         call    fp_send
-        xor     a
+        ld      a,SUB_PAGE2 & $FF
         call    fp_send
-        ld      a,$91
+        ld      a,SUB_PAGE2 / 256
         call    fp_send
         ld      hl,fp_prog2
         ld      c,SUB2_SIZE / 8
@@ -143,9 +143,13 @@ fb_p3:  ld      a,(hl)
         pop     ix
         ret
 
-; void fp_art(void): the pictures (tools/fp1100_art.py: 457 of 24 bytes, on the disc after the program) into the sub-CPU's spare video RAM, 32 a time through a buffer on the stack, in 32 byte slots:
-; the first 256 from $4000 (bank 0), the next 89 from $8000 (bank 1), the last 112 (the icons) from $D000 (bank 2).  A disc error is shown as that many white cells at the top of the screen, and stops.
+; void fp_art(void): the pictures (tools/fp1100_art.py: 345 or 471 and the 112 icons, of 24 bytes, on the disc after the program) into the sub-CPU's spare video RAM, 32 a time through a buffer on the stack, in 32 byte slots:
+; the first 256 from $4000 (bank 0), the rest from $8000 (bank 1: 89 or 215, up to $9AC0, below the sub program at $9C00), the last 112 (the icons) from $D000 (bank 2).  A disc error is shown as that many white cells at the top of the screen, and stops.
+        IFDEF   FINE_ZONE_LEVELS
+        defc    ART_COUNT = 471 + 112
+        ELSE
         defc    ART_COUNT = 345 + 112
+        ENDIF
         defc    ART_L = 9 + (__DATA_END_tail + 255) / 256       ; the logical sector of the pictures: the disc has the boot sector, 8 of loader, the program, the pictures
 _fp_art:
         push    ix

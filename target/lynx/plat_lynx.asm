@@ -32,7 +32,11 @@
         defc    NORMAL = $08
         defc    DRAW = $C8
         defc    ATLAS = $C000           ; the map's pictures, 24 bytes each, in the alternate green plane: read with VCOPY (tools/lynx_art.py)
-        defc    FONT = ATLAS + 8280     ; the 96 glyphs, 8 bytes each
+        IFDEF   FINE_ZONE_LEVELS
+        defc    FONT = ATLAS + 471 * 24 ; the 96 glyphs, 8 bytes each (after the 471 pictures)
+        ELSE
+        defc    FONT = ATLAS + 8280     ; the 96 glyphs, 8 bytes each (after the 345 pictures)
+        ENDIF
         defc    ICONS = FONT + 768      ; the tool icons: four cells of 16 bytes each
         defc    VCOPY = $FC00           ; the stub in the RAM here and the plane: hl = a video RAM address, de = where in the RAM, bc = the count
         defc    DBL = $F800             ; 512 bytes: the doubled high nibble of a byte, then the low

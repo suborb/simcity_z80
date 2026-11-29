@@ -1,7 +1,7 @@
 /* Casio FP-1100 (CP/M 2.2) platform: 40x25 cells of 8x8 pixels in three planes, drawn by the sub-CPU's program (target/fp1100/sub.s.in) that the Z80 talks
    to a byte at a time (fp_sub.asm).  A cell costs about a tenth of a millisecond to send as a picture index and a good deal more as pixels, so
    the map's pictures and the text's glyphs are kept in the sub-CPU's spare video RAM and drawn by number, in runs of adjacent cells:
-     bank 0 ($00)  pictures 0 to 255          bank 1 ($40)  pictures 256 to 344 (the engine's 345, see tools/extract_cpc_tiles.py --planes)
+     bank 0 ($00)  pictures 0 to 255          bank 1 ($40)  pictures 256 to 344, or to 470 with FINE_ZONE_LEVELS (the engine's 345 or 471, see tools/extract_cpc_tiles.py --planes)
      bank 2 ($80)  glyphs: the character code is the picture (the font, white on black, and the boxes' line pieces, codes 1 to 6)
    The pictures are put there by fp_art (fp_sub.asm) at startup, read from the disc after the program: nothing of them is in the program's
    memory.  The glyphs are made here from the font.  Coloured text, icons, bars and sprites are built here from 8 bytes of art and an
@@ -47,7 +47,6 @@ static void make_tables(void)
 #define TEXT_ATTR   7                           /* white on black */
 #define MAP_ROW     6                           /* the map's cell rows: the only ones with a cache entry */
 #define MAP_ROWS    19
-#define PICTURES    345
 #define CELL(col, row) ((uint16_t)0x2000 + (fp_rowcell[row] + (col)) * 8)
 
 uint16_t fp_cache[MAP_ROWS * 40];           /* what each map cell shows: the picture, with bit 15 set if inverted; $FFFF if not known */
