@@ -60,7 +60,7 @@ The following targets are available.
 | NEC PC-88 | CPC | none | disc | no | no | 8/10/8 |
 | Sam Coupe | ST | ST (SAA 1099) | disc | yes | yes | 8/10/8 |
 | Samsung SPC-1000 | ZX | ST (AY) | tape | no | no | 4/4/4 |
-| Samsung SPC-1500 | CPC | ST (AY) | tape | no | no | 4/4/4 |
+| Samsung SPC-1500 | CPC | ST (AY) | tape | no | no | 8/10/8 |
 | Sharp MZ-2500 | ST | ST (SSG) | disc | yes | no | 8/10/8 |
 | Sharp MZ-800 | ZX | ST (SN76489) | disc | no | no | 4/4/4 |
 | Sharp X1 | CPC | ST (PSG) | disc | no | no | 4/4/4 |

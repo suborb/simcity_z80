@@ -12,11 +12,13 @@ tape).  In MAME:
 2. Start the tape with MAME's tape control (Play).  The IPL prints the
    program's name, loads it, and the program unpacks itself and starts.
 
-The program takes about three and a half minutes to load.  It needs the
+The program takes about three and three-quarter minutes to load.  It needs the
 machine's 64 KB of RAM.
 
 The game uses the X1-style 40 column mode: 320 x 200 pixels, three bit
-planes (eight colours).  Sound is on the AY.
+planes (eight colours), with the Amstrad CPC game's finer growth of the
+zones (eight residential, ten commercial and eight industrial stages).
+Sound is on the AY.
 
 Saving and loading
 ------------------

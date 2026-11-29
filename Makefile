@@ -264,10 +264,20 @@ $(X1TURBOZ): $(DEPS) build/x1turboz/atlas.bin target/x1/plat_x1turboz.asm target
 # 40 column mode of three planes behind I/O ports, 320x200), so the X1's pictures and drawing code serve.  The uninitialised data follows the image and the stack is the top of memory.
 SPC1500_PLATFORM = target/spc1500/plat_spc1500.asm target/spc1500/plat_files.c target/common/plat_charts.c target/common/minimap_key_3bpp.c target/common/plat_icons.c
 
-$(SPC1500): $(DEPS) build/common/tiles_640x200_3bpp.bin
+# SPC1500_FINE=1 (the default): the CPC game's 8/10/8 zone levels and its 471 pictures (the engine's FINE_ZONE_LEVELS); 0 has the Spectrum's 4/4/4 and 345.  Saves are not interchangeable.
+SPC1500_FINE ?= 1
+ifeq ($(SPC1500_FINE),1)
+SPC1500_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+SPC1500_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+SPC1500_FINE_FLAGS =
+SPC1500_TILES = build/common/tiles_640x200_3bpp.bin
+endif
+
+$(SPC1500): $(DEPS) $(SPC1500_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +spc1500 -create-app $(COMMON) -pragma-include:target/spc1500/zpragma.inc \
-	    -Itarget/spc1500 -DTARGET_SPC1500 -Ca-DTARGET_SPC1500 -Ca-I. -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_MSX -Ca-DAY_PORT16 -Ca-DAY_ADDR_PORT=0x1C00 -Ca-DAY_DATA_PORT=0x1B00 $(GAME) $(ENTROPY) $(MENU) target/spc1500/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(SPC1500_PLATFORM) -o $(@D)/simcity.bin
+	    -Itarget/spc1500 -DTARGET_SPC1500 -Ca-DTARGET_SPC1500 $(SPC1500_FINE_FLAGS) -Ca-I. -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_MSX -Ca-DAY_PORT16 -Ca-DAY_ADDR_PORT=0x1C00 -Ca-DAY_DATA_PORT=0x1B00 $(GAME) $(ENTROPY) $(MENU) target/spc1500/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(SPC1500_PLATFORM) -o $(@D)/simcity.bin
 	@size=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; echo "spc1500: image and uninitialised data end at $$size (the stack is the top of memory)"
 
 # The Sony SMC-777 (z88dk +smc777: a boot disc, the IPL loads the program at $0100).  A 320x200 screen of a nibble a pixel behind I/O ports (8 digital colours used), the
