@@ -243,10 +243,21 @@ $(PC88): $(DEPS) $(PC88_TILES)
 # image and the stack is at the top of memory.
 X1_PLATFORM = target/x1/plat_x1.asm target/x1/plat_x1_files.asm target/common/plat_charts.c target/common/minimap_key_3bpp.c target/common/plat_icons.c
 
-$(X1): $(DEPS) build/common/tiles_640x200_3bpp.bin
+# X1_FINE=1 (the default): the CPC game's 8/10/8 zone levels and its 471 pictures (the engine's FINE_ZONE_LEVELS); 0 has the Spectrum's 4/4/4 and 345.  Saves are not interchangeable.
+# (The Turbo Z has its own pictures and always has them.)
+X1_FINE ?= 1
+ifeq ($(X1_FINE),1)
+X1_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
+X1_TILES = build/common/fine_tiles_640x200_3bpp.bin
+else
+X1_FINE_FLAGS =
+X1_TILES = build/common/tiles_640x200_3bpp.bin
+endif
+
+$(X1): $(DEPS) $(X1_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +x1 -create-app $(COMMON) -pragma-include:target/x1/zpragma.inc \
-	    -Itarget/x1 -DTARGET_X1 -Ca-DTARGET_X1 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_PORT16 -Ca-DAY_ADDR_PORT=0x1C00 -Ca-DAY_DATA_PORT=0x1B00 $(GAME) $(ENTROPY) $(MENU) target/x1/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(X1_PLATFORM) -o $(@D)/simcity.bin
+	    -Itarget/x1 -DTARGET_X1 -Ca-DTARGET_X1 $(X1_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_PORT16 -Ca-DAY_ADDR_PORT=0x1C00 -Ca-DAY_DATA_PORT=0x1B00 $(GAME) $(ENTROPY) $(MENU) target/x1/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(X1_PLATFORM) -o $(@D)/simcity.bin
 	@size=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; echo "x1: image and uninitialised data end at $$size (the stack is the top of memory)"
 
 # The Turbo Z's 320x200x64 mode: a 48 KB screen in graphics page 0 and the

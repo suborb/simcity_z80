@@ -63,7 +63,7 @@ The following targets are available.
 | Samsung SPC-1500 | CPC | ST (AY) | tape | no | no | 8/10/8 |
 | Sharp MZ-2500 | ST | ST (SSG) | disc | yes | no | 8/10/8 |
 | Sharp MZ-800 | ZX | ST (SN76489) | disc | no | no | 4/4/4 |
-| Sharp X1 | CPC | ST (PSG) | disc | no | no | 4/4/4 |
+| Sharp X1 | CPC | ST (PSG) | disc | no | no | 8/10/8 |
 | Sharp X1 Turbo Z | Amiga | ST (PSG) | disc | no | no | 8/10/8 |
 | Sony SMC-777 | CPC | none | disc | no | no | 4/4/4 |
 | Tatung Einstein 256 | ST | ST (AY) | disc | no | no | 8/10/8 |

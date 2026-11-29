@@ -5,7 +5,8 @@ turbo models too).  Put it in the first drive and reset the machine; it
 boots straight into the game.
 
 The game uses the 40 column mode's 320 x 200 colour screen and the sound
-chip.  Cities are saved to and loaded from the disk.
+chip, with the Amstrad CPC game's finer growth of the zones (eight
+residential, ten commercial and eight industrial stages).  Cities are saved to and loaded from the disk.
 
 Keys
 ----

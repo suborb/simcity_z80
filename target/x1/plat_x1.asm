@@ -32,7 +32,11 @@
         SECTION data_fcntl
         IFNDEF  TARGET_X1TURBOZ
 mp_tiles:
+        IFDEF   FINE_ZONE_LEVELS
+        BINARY  "build/common/fine_tiles_640x200_3bpp.bin"
+        ELSE
         BINARY  "build/common/tiles_640x200_3bpp.bin"
+        ENDIF
         ENDIF
 
 ; The 14 tool icons of the Amstrad CPC game: four cells each, see tools/extract_cpc_icons.py
