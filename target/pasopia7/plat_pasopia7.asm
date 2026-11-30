@@ -107,12 +107,15 @@ mp_vcopy:
         out     (MEMCTL),a
         ret
 
-; hl = a picture's offset in the spare area (8 * n): mp_pix gets its three planes.  Uses all but IX.
-mp_fetch24:
+; hl = picture n: mp_cellbuf gets its three planes, out of the spare area.  Uses all but IX.
+mp_fetch:
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl                   ; 8 * n, the picture's offset in the spare area
         ld      de,SPARE
         add     hl,de
         ld      (mp_ts),hl
-        ld      de,mp_pix
+        ld      de,mp_cellbuf
         ld      bc,8
         ld      a,PL_B
         call    mp_vcopy
@@ -125,57 +128,53 @@ mp_fetch24:
         ld      a,PL_G
         jp      mp_vcopy
 
-; The 24 bytes of mp_pix (blue, red, green: eight rows each) to the three planes at the cell mp_scr.  Uses all but IX.
-mp_draw:
-        ld      a,WON
-        out     (MEMCTL),a
-        ld      hl,mp_pix
-        ld      de,(mp_scr)
-        ld      a,PL_B
-        out     (PIO1_A),a
-        ld      bc,8
-        ldir
-        ld      de,(mp_scr)
-        ld      a,PL_R
-        out     (PIO1_A),a
-        ld      bc,8
-        ldir
-        ld      de,(mp_scr)
-        ld      a,PL_G
-        out     (PIO1_A),a
-        ld      bc,8
-        ldir
-        ld      a,WOFF
-        out     (MEMCTL),a
-        ret
+; z88dk's tile engine (include/tile.h) draws the map's pictures: its 16 bit front end keeps the shadow of what each cell of the map shows (mp_cache, a word a cell:
+; the picture's number, with bit 15 for the cursor's, or $FFFF), and its Pasopia 7 backend draws a cell that has changed, by copying the picture's three planes from the
+; art in the video RAM (tile_art_table(SPARE, 0, PICS): the window address of the art, 8 bytes a plane a picture) inside it.  What is made up as it is drawn (the
+; cursor, a sprite over a picture, the icons, text in colours) is a cell of 24 bytes in mp_cellbuf, which tile_draw_art draws (and forgets in the shadow).
+        EXTERN  asm_tile16_put, asm_tile_draw_art, __tile_vec
+        EXTERN  __pasopia7_tile_draw, __pasopia7_tile_draw_art
+;
+; The routines that make a cell have the same names and registers in plat_multi8.asm and plat_pc88.asm:
+;   mp_cellbuf          the cell being made: three planes (blue, red, green) of 8 bytes
+;   mp_compose          de = 8 bytes of 1bpp art, c = attribute (ink bits 0-2, paper 3-5): the cell in mp_cellbuf
+;   mp_fetch            hl = a picture's number: its three planes in mp_cellbuf
+;   mp_load             hl = 24 bytes: mp_cellbuf gets them
+;   mp_cpl              mp_cellbuf = its complement
+;   mp_orsprite         hl = 8 bytes of sprite art: or'ed into each plane of mp_cellbuf
+;   mp_draw             a = row, b = col: mp_cellbuf drawn in the cell
+;   mp_cell             a = row, b = col, c = attribute, de = art: composed and drawn
+;   mp_entry            a = row, b = col: hl = the shadow's entry; carry if it is not in the map
+;   mp_tile_draw        the tile engine's draw slot: de = id (bit 15: the complement), c = x, b = y
 
-; hl = a picture's offset in the spare area (8 * n): the three planes of the picture are copied to the cell mp_scr inside the video RAM.  Uses all but IX.
-mp_draw_atlas:
-        ld      de,SPARE
-        add     hl,de
-        ld      (mp_ts),hl
-        ld      a,WON
-        out     (MEMCTL),a
-        ld      de,(mp_scr)
-        ld      a,PL_B
-        out     (PIO1_A),a
-        ld      bc,8
-        ldir
-        ld      hl,(mp_ts)
-        ld      de,(mp_scr)
-        ld      a,PL_R
-        out     (PIO1_A),a
-        ld      bc,8
-        ldir
-        ld      hl,(mp_ts)
-        ld      de,(mp_scr)
-        ld      a,PL_G
-        out     (PIO1_A),a
-        ld      bc,8
-        ldir
-        ld      a,WOFF
-        out     (MEMCTL),a
-        ret
+; a = row, b = col: the 24 bytes of mp_cellbuf (blue, red, green: eight rows each) drawn in the cell.  Uses all but IX.
+mp_draw:
+        ld      c,b
+        sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
+        ld      b,a
+        ld      hl,mp_cellbuf
+        jp      asm_tile_draw_art
+
+; The engine's draw: de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
+mp_tile_draw:
+        ld      a,b
+        push    bc
+        push    de
+        ld      b,c
+        call    mp_noshadow             ; (a picture over any text there was)
+        pop     de
+        pop     bc
+        bit     7,d
+        jp      z,__pasopia7_tile_draw
+        res     7,d
+        ld      h,d
+        ld      l,e
+        push    bc
+        call    mp_fetch
+        call    mp_cpl
+        pop     bc
+        ld      hl,mp_cellbuf
+        jp      __pasopia7_tile_draw_art        ; (not tile_draw_art: the shadow says what it shows)
 
 ; a = row, b = col: hl and mp_scr = the cell's address in the window, WIN + (row * 40 + col) * 8.  Uses a, de, hl.
 mp_scraddr:
@@ -200,9 +199,16 @@ mp_scraddr:
         ld      (mp_scr),hl
         ret
 
-; mp_pix = its complement
-mp_cpl_pix:
-        ld      hl,mp_pix
+; hl = 24 bytes: mp_cellbuf gets them.  Uses all but IX.
+mp_load:
+        ld      de,mp_cellbuf
+        ld      bc,24
+        ldir
+        ret
+
+; mp_cellbuf = its complement
+mp_cpl:
+        ld      hl,mp_cellbuf
         ld      b,24
 mp_cpl_lp:
         ld      a,(hl)
@@ -219,7 +225,7 @@ _plat_put_tile:
         call    mp_snd
         ld      hl,2
         add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
+        ld      a,(hl)                  ; inverse
         inc     hl
         inc     hl
         inc     hl
@@ -228,32 +234,35 @@ _plat_put_tile:
         inc     hl
         ld      d,(hl)
         inc     hl
-        ld      a,(hl)
+        ld      b,(hl)                  ; row
         inc     hl
         inc     hl
-        ld      b,(hl)
-        call    mp_cached
-        ret     c
-        call    mp_noshadow             ; (a picture over any text there was)
-        ; a = row, b = col, c = inverse, de = art
-        push    bc
+        ld      c,(hl)                  ; col
         push    af
         ex      de,hl
         ld      de,_view_tile_art
         or      a
         sbc     hl,de                   ; 8 * n
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l                       ; n
         pop     af
-        pop     bc
-        push    hl
-        push    bc
-        call    mp_scraddr
-        pop     bc
-        pop     hl
-        bit     0,c
-        jp      z,mp_draw_atlas
-        call    mp_fetch24
-        call    mp_cpl_pix
-        jp      mp_draw
+        or      a
+        ld      d,h
+        ld      e,l
+        jr      z,mp_t_id
+        set     7,d                     ; the cursor: the same picture complemented, which is another id
+mp_t_id:
+        ld      a,b
+        sub     MAP_ROW                 ; (the engine adds its origin back)
+        jp      c,mp_tile_draw          ; not in the map's rows (the engine does not clip): drawn as it is
+        cp      MAP_ROWS
+        jp      nc,mp_tile_draw
+        ld      b,a
+        jp      asm_tile16_put          ; de = id, c = x, b = y
 
 ; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t inverse) __smallc
 ; A cell from 24 bytes: a plane (blue, red, green) of eight rows after another (the complement if `inverse`).  Not cached: the icons are
@@ -276,20 +285,17 @@ _mp_planar:
         push    af
         push    bc
         ex      de,hl
-        ld      de,mp_pix
-        ld      bc,24
-        ldir
+        call    mp_load
         pop     bc
         pop     af
         bit     0,c
         jr      z,mp_pl_draw
         push    af
         push    bc
-        call    mp_cpl_pix
+        call    mp_cpl
         pop     bc
         pop     af
 mp_pl_draw:
-        call    mp_scraddr
         jp      mp_draw
 
 ; void mp_tile1(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
@@ -320,39 +326,6 @@ _mp_tile1:
         call    mp_forget
         call    mp_noshadow
         jp      mp_cell_nc
-
-; A map cell that already shows this picture is left alone: mp_cache has a word for each cell of the map, its art address xor the inverse
-; flag (art addresses differ by 8 or more), or $FFFF if it shows something else.  a = row, b = col, c = inverse, de = art.  Carry if it is
-; as wanted; else the entry is updated.  Keeps a, b, c, de.
-mp_cached:
-        push    af
-        push    de
-        call    mp_entry
-        jr      c,mp_nocache
-        ld      a,e
-        xor     c
-        ld      e,a                     ; de = the word
-        ld      a,(hl)
-        cp      e
-        jr      nz,mp_miss
-        inc     hl
-        ld      a,(hl)
-        cp      d
-        jr      nz,mp_miss1
-        pop     de
-        pop     af
-        scf
-        ret
-mp_miss:
-        ld      (hl),e
-        inc     hl
-mp_miss1:
-        ld      (hl),d
-mp_nocache:
-        pop     de
-        pop     af
-        or      a
-        ret
 
 ; hl = the cache entry of cell a = row, b = column; carry if the cell is not in the map.  Keeps a, b, c, de.
 mp_entry:
@@ -477,21 +450,19 @@ mp_noshadow:
 mp_cell:
         call    mp_forget
 mp_cell_nc:
-        ld      (mp_src),de
-        ld      d,a
-        ld      a,c
-        ld      (mp_attr),a
-        ld      a,d
-        call    mp_scraddr
-        call    mp_build
+        push    af
+        push    bc
+        call    mp_compose
+        pop     bc
+        pop     af
         jp      mp_draw
 
-; The art at mp_src in the colours of mp_attr as the cell mp_pix: for each plane a row of the glyph g is (g AND A) XOR B,
+; The 8 bytes of art at de in the colours of the attribute c as the cell mp_cellbuf: for each plane a row of the glyph g is (g AND A) XOR B,
 ; A = a mask of ink xor paper and B = one of paper.
-mp_build:
-        ld      a,(mp_attr)
-        ld      d,a
-        ld      hl,mp_pix
+mp_compose:
+        ld      (mp_src),de
+        ld      d,c
+        ld      hl,mp_cellbuf
         ; blue: ink bit 0, paper bit 3
         ld      b,0
         bit     3,d
@@ -791,26 +762,24 @@ _plat_put_overlay:
         jr      c,mp_ov_blank
         ld      e,(hl)
         inc     hl
-        ld      d,(hl)                  ; the word: art xor the inverse flag
+        ld      d,(hl)                  ; the word: the picture's number, with bit 15 for the cursor
         ld      a,e
         and     d
         cp      $FF
         jr      z,mp_ov_blank
-        ld      a,e
+        ld      a,d
+        rlca
         and     1
         ld      (mp_ov + 2),a           ; inverse
-        res     0,e
+        res     7,d
         ex      de,hl
-        ld      de,_view_tile_art
-        or      a
-        sbc     hl,de                   ; 8 * n
-        call    mp_fetch24
+        call    mp_fetch
         ld      a,(mp_ov + 2)
         or      a
-        call    nz,mp_cpl_pix
+        call    nz,mp_cpl
         jr      mp_ov_or
 mp_ov_blank:
-        ld      hl,mp_pix
+        ld      hl,mp_cellbuf
         ld      b,24
 mp_ov_z:
         ld      (hl),0
@@ -824,13 +793,12 @@ mp_ov_or:
         ld      a,(mp_ov)
         call    mp_forget
         call    mp_noshadow
-        call    mp_scraddr
         jp      mp_draw
 
-; hl = 8 bytes of sprite art: mp_pix gets its pixels ORed in, in all three planes (white).  Uses all but IX.
+; hl = 8 bytes of sprite art: mp_cellbuf gets its pixels ORed in, in all three planes (white).  Uses all but IX.
 mp_orsprite:
         ld      c,3
-        ld      de,mp_pix
+        ld      de,mp_cellbuf
 mp_ov_pl:
         push    hl
         ld      b,8
@@ -874,10 +842,16 @@ _mp_chart_cell:
         ld      b,(hl)                  ; col
         call    mp_forget
         call    mp_noshadow
-        call    mp_scraddr
-        call    mp_build
+        push    af
+        push    bc
+        ld      de,(mp_src)
+        ld      a,(mp_attr)
+        ld      c,a
+        call    mp_compose
         ld      hl,(mp_ovp)
         call    mp_orsprite
+        pop     bc
+        pop     af
         jp      mp_draw
 
 ; void mp_icon_fetch(uint8_t *dest, uint8_t n) __smallc
@@ -1114,6 +1088,27 @@ _plat_init:
         inc     a
         ld      (mp_up),a
         call    p7_time_init            ; the frames and the sound's ticks come from the CTC
+        EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __pasopia7_tile_backend
+        ld      hl,mp_cache             ; the tile engine, as tile16_init sets it (that would select the console's backend as well): the map's rows
+        ld      (__tile16_shadow),hl
+        ld      a,COLS
+        ld      (__tile16_cols),a
+        ld      a,MAP_ROWS
+        ld      (__tile16_rows),a
+        xor     a
+        ld      (__tile_ox),a
+        ld      a,MAP_ROW
+        ld      (__tile_oy),a
+        ld      a,1
+        ld      (__tile_wide),a
+        ld      hl,__pasopia7_tile_backend
+        call    asm_tile_backend_install
+        ld      hl,mp_tile_draw         ; the draw is ours, which calls the library's
+        ld      (__tile_vec + 1),hl
+        ld      hl,SPARE                ; tile_art_table(SPARE, 0, PICS): the art, which is in the video RAM (the boot loads it: it is not defined)
+        ld      de,0
+        ld      bc,PICS
+        call    __tile_vec + 3
         ld      a,$80
         out     (PIO1_CTL),a            ; 8255 #1: all outputs, all zero
         ld      a,$80
@@ -1584,7 +1579,7 @@ _plat_icon_same:
         SECTION bss_user
 mp_cache: defs  COLS * MAP_ROWS * 2     ; what each map cell shows (40 x 19 words)
 mp_shadow: defs 2 * SHADOW_SIZE         ; the character in each cell of the first rows (0: none; bit 7: not drawn yet), then its attribute
-mp_pix:  defs   24                      ; a cell as drawn: blue, red and green, 8 bytes each
+mp_cellbuf:  defs   24                      ; a cell as drawn: blue, red and green, 8 bytes each
 mp_g8t:  defs   8                       ; a glyph fetched from the video RAM
 mp_stage: defs  256                     ; the art on its way into the video RAM
 mm_buf:  defs   144                     ; the mini map row: blue, red and green, two lines of 24 bytes each
