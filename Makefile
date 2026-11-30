@@ -193,6 +193,7 @@ build/common/fine_tiles_640x200_3bpp.bin: $(TILES_STAMP) assets/$(TILESET)_tiles
 # (CRT_TRIM_BSS: it is not on the tape: its 16 KB of map and mini maps, and the cache of what each cell shows) and must end
 # below the doubling table at $F800, which has the stack above it.
 MULTI8_TABLE = 0xF800
+MULTI8_TILE_FLAG = -pragma-export:__tile_double_table=$(MULTI8_TABLE)
 MULTI8_FINE ?= 1
 ifeq ($(MULTI8_FINE),1)
 MULTI8_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
@@ -205,7 +206,7 @@ endif
 $(MULTI8): $(DEPS) $(MULTI8_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +multi8 -subtype=64k -create-app $(COMMON) -pragma-include:target/multi8/zpragma.inc \
-	    -Itarget/multi8 -DTARGET_MULTI8 -Ca-DTARGET_MULTI8 $(MULTI8_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_ADDR_PORT=24 -Ca-DAY_DATA_PORT=25 -Ca-DAY_SCALE $(GAME) $(ENTROPY) $(MENU) target/multi8/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(MULTI8_PLATFORM) -o $(@D)/simcity
+	    -Itarget/multi8 -DTARGET_MULTI8 -Ca-DTARGET_MULTI8 $(MULTI8_FINE_FLAGS) $(MULTI8_TILE_FLAG) -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_ADDR_PORT=24 -Ca-DAY_DATA_PORT=25 -Ca-DAY_SCALE $(GAME) $(ENTROPY) $(MENU) target/multi8/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(MULTI8_PLATFORM) -o $(@D)/simcity
 	@size=`wc -c < $(@D)/simcity.bin`; end=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
 	    echo "multi8 image: $$size bytes (the uninitialised data ends at $$(printf '%X' $$(( 0x$$end ))), the table is at $$(printf '%X' $$(( $(MULTI8_TABLE) ))))"; \
 	    [ $$(( 0x$$end )) -le $$(( $(MULTI8_TABLE) )) ] || { echo "the uninitialised data runs into the doubling table"; rm -f $@; exit 1; }
