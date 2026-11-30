@@ -43,12 +43,14 @@
 
 ; The baked map pictures
         SECTION data_fcntl
+        PUBLIC  mp_tiles                ; (the tests)
 mp_tiles:
         IFDEF   FINE_ZONE_LEVELS
         BINARY  "build/common/fine_tiles_640x200_3bpp.bin"
         ELSE
         BINARY  "build/common/tiles_640x200_3bpp.bin"
         ENDIF
+mp_tiles_end:
 
 ; The 14 tool icons of the Amstrad CPC game: four cells each, a cell 8 rows of two bytes (the pens' low and high bits), see
 ; tools/extract_cpc_icons.py
@@ -74,6 +76,25 @@ mp_alu_off:
         out     (PORT_MODE),a
         ret
 
+; z88dk's tile engine (include/tile.h) draws the map's pictures: its 16 bit front end keeps the shadow of what each cell of the map shows (mp_cache, a word a
+; cell: the picture's number, with bit 15 for the cursor's, or $FFFF), and its doubled PC-8801 backend (40 columns of two bytes, the pixels doubled across by the
+; table at DBL) draws a cell that has changed, from mp_tiles.  The cursor and the icons are cells of 24 bytes made in mp_cellbuf and drawn with tile_draw_art, which
+; forgets the cell in the shadow.  Text, solids, the clear and the sprites stay as they were: they use the ALU on a V2 and go a plane at a time on a V1.
+;
+; The routines that make a cell have the same names and registers in plat_multi8.asm and plat_pasopia7.asm:
+;   mp_cellbuf          the cell being made: three planes (blue, red, green) of 8 bytes
+;   mp_fetch            hl = a picture's number: its three planes in mp_cellbuf
+;   mp_load             hl = 24 bytes: mp_cellbuf gets them
+;   mp_cpl              mp_cellbuf = its complement
+;   mp_draw             a = row, b = col: mp_cellbuf drawn in the cell
+;   mp_cell             a = row, b = col, c = attribute, de = art: drawn in the colours
+;   mp_entry            a = row, b = col: hl = the shadow's entry; carry if it is not in the map
+;   mp_tile_draw        the tile engine's draw slot: de = id (bit 15: the complement), c = x, b = y
+; (mp_cellx2 is the 8 bytes of art doubled across, 16 bytes, for the ALU.)
+        EXTERN  asm_tile16_put, asm_tile_draw_art, __tile_vec
+        EXTERN  __pc88_tile_draw_x2, __pc88_tile_draw_art_x2
+        defc    MP_NTILES = (mp_tiles_end - mp_tiles) / 24      ; the pictures
+
 ; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
 ; A map picture: art is _view_tile_art + 8 * n, drawn from mp_tiles (24 bytes: a plane of eight rows after another).  The
 ; attribute is not used; `inverse` draws the complement (the cursor).
@@ -81,84 +102,64 @@ mp_alu_off:
 _plat_put_tile:
         ld      hl,2
         add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
+        ld      a,(hl)                  ; inverse
         inc     hl
         inc     hl
         inc     hl
         inc     hl                      ; (past the attribute)
         ld      e,(hl)
         inc     hl
-        ld      d,(hl)
+        ld      d,(hl)                  ; de = art
         inc     hl
-        ld      a,(hl)
+        ld      b,(hl)                  ; row
         inc     hl
         inc     hl
-        ld      b,(hl)
-        call    mp_cached
-        ret     c
-        ; a = row, b = col, c = inverse, de = art: the picture's three planes
+        ld      c,(hl)                  ; col
         push    af
-        push    bc
         ex      de,hl
         ld      de,_view_tile_art
         or      a
         sbc     hl,de                   ; 8 * n
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l                       ; n
+        pop     af
+        or      a
         ld      d,h
         ld      e,l
-        add     hl,hl
-        add     hl,de                   ; 24 * n
-        ld      de,mp_tiles
-        add     hl,de
-        ex      de,hl                   ; de = its planes
-mp_pl_go:
+        jr      z,mp_t_id
+        set     7,d                     ; the cursor: the same picture complemented, which is another id
+mp_t_id:
+        ld      a,b
+        sub     MAP_ROW                 ; (the engine adds its origin back)
+        jp      c,mp_tile_draw          ; not in the map's rows (the engine does not clip): drawn as it is
+        cp      MAP_ROWS
+        jp      nc,mp_tile_draw
+        ld      b,a
+        jp      asm_tile16_put          ; de = id, c = x, b = y
+
+; The engine's draws, in front of the library's: the keyboard is looked at after each cell
+mp_tile_draw:                           ; de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
+        bit     7,d
+        jr      nz,mp_td_inv
+        call    __pc88_tile_draw_x2
+        jp      mp_poll
+mp_td_inv:
+        res     7,d
+        ld      h,d
+        ld      l,e
+        push    bc
+        call    mp_fetch
+        call    mp_cpl
         pop     bc
-        bit     0,c
-        jr      nz,mp_bake_inv
-        pop     af
-        call    mp_scraddr
-        jp      mp_tile_fast
-        ; the cursor, the complement: doubled across into mp_pix3 first
-mp_bake_inv:
-        push    bc                      ; (the column)
-        push    ix                      ; (the C code's frame pointer: kept)
-        ld      ix,mp_pix3
-        ld      b,24
-mp_bake_lp:
-        ld      a,(de)
-        inc     de
-        ld      l,a
-        ld      h,DBL_HI
-        ld      a,(hl)                  ; the high nibble doubled: the left byte
-        ld      (ix+0),a
-        inc     ix
-        inc     h
-        ld      a,(hl)                  ; the low nibble: the right byte
-        ld      (ix+0),a
-        inc     ix
-        djnz    mp_bake_lp
-        pop     ix
-        pop     bc
-        ld      hl,mp_pix3              ; the complement (the row, which a is for, is still on the stack)
-        ld      d,48
-mp_bake_cpl:
-        ld      a,(hl)
-        cpl
-        ld      (hl),a
-        inc     hl
-        dec     d
-        jr      nz,mp_bake_cpl
-mp_bake_draw:
-        pop     af
-        call    mp_scraddr
-        ld      de,mp_pix3
-        xor     a                       ; blue, red, green: each in turn, from the next 16 bytes
-        call    mp_one
-        ld      a,1
-        call    mp_one
-        ld      a,2
-        call    mp_one
-        xor     a
-        out     (PLANE_OFF),a
+        ld      hl,mp_cellbuf
+        call    __pc88_tile_draw_art_x2 ; (not tile_draw_art: the shadow says what it shows)
+        jp      mp_poll
+mp_art_draw:
+        call    __pc88_tile_draw_art_x2
         jp      mp_poll
 
 ; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t inverse) __smallc
@@ -181,59 +182,58 @@ _mp_planar:
         ld      b,(hl)                  ; col
         push    af
         push    bc
-        jp      mp_pl_go
-
-; A picture straight to the planes: de = its 24 bytes, mp_scr = the cell.  Each byte is doubled by the table (bc = DBL + byte;
-; +256 for the low nibble) and stored; hl' is the screen and de' the step to the next row.  Keeps the other register set.
-mp_tile_fast:
-        exx
-        push    hl
-        push    de
-        ld      de,79                   ; a row less the byte stepped over
-        exx
-        ld      b,DBL_HI
-        xor     a
-mp_tf_pl:
+        ex      de,hl
+        call    mp_load
+        pop     bc
+        pop     af
+        bit     0,c
+        jr      z,mp_pl_draw
         push    af
-        call    mp_plane                ; (this plane in; keeps b and de)
-        exx
-        ld      hl,(mp_scr)
-        exx
-        REPT    8
-        ld      a,(de)
-        inc     de
-        ld      c,a
-        ld      a,(bc)                  ; the left byte
-        exx
+        push    bc
+        call    mp_cpl
+        pop     bc
+        pop     af
+mp_pl_draw:
+        jp      mp_draw
+
+; hl = picture n: its three planes in mp_cellbuf.  Uses all but IX.
+mp_fetch:
+        ld      d,h
+        ld      e,l
+        add     hl,hl
+        add     hl,de                   ; 3 n
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl                   ; 24 n
+        ld      de,mp_tiles
+        add     hl,de
+
+; hl = 24 bytes: mp_cellbuf gets them.  Uses all but IX.
+mp_load:
+        ld      de,mp_cellbuf
+        ld      bc,24
+        ldir
+        ret
+
+; mp_cellbuf = its complement
+mp_cpl:
+        ld      hl,mp_cellbuf
+        ld      b,24
+mp_cpl_lp:
+        ld      a,(hl)
+        cpl
         ld      (hl),a
         inc     hl
-        exx
-        inc     b
-        ld      a,(bc)                  ; the right byte
-        exx
-        ld      (hl),a
-        add     hl,de
-        exx
-        dec     b
-        ENDR
-        pop     af
-        inc     a
-        cp      3
-        jp      nz,mp_tf_pl
-        xor     a
-        out     (PLANE_OFF),a
-        exx
-        pop     de
-        pop     hl
-        exx
-        jp      mp_poll
+        djnz    mp_cpl_lp
+        ret
 
-; The cell's 16 bytes from de into plane a (0 blue, 1 red, 2 green)
-mp_one:
-        call    mp_plane
-        ld      hl,(mp_scr)
-        ld      bc,79
-        jp      mp_copy
+; a = row, b = col: mp_cellbuf drawn in the cell, now (and its shadow forgotten, as the map's rows are the engine's)
+mp_draw:
+        ld      c,b
+        sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
+        ld      b,a
+        ld      hl,mp_cellbuf
+        jp      asm_tile_draw_art
 
 ; Page in plane a.  Uses a, c.
 mp_plane:
@@ -269,39 +269,6 @@ _mp_tile1:
         ld      b,(hl)
         call    mp_forget
         jr      mp_cell_nc
-
-; A map cell that already shows this picture is left alone: mp_cache has a word for each cell of the map, its art address
-; xor the inverse flag (art addresses differ by 8 or more), or $FFFF if it shows something else.  a = row, b = col, c = inverse, de = art.  Carry if it
-; is as wanted; else the entry is updated.  Keeps a, b, c, de.
-mp_cached:
-        push    af
-        push    de
-        call    mp_entry
-        jr      c,mp_nocache
-        ld      a,e
-        xor     c
-        ld      e,a                     ; de = the word
-        ld      a,(hl)
-        cp      e
-        jr      nz,mp_miss
-        inc     hl
-        ld      a,(hl)
-        cp      d
-        jr      nz,mp_miss1
-        pop     de
-        pop     af
-        scf
-        ret
-mp_miss:
-        ld      (hl),e
-        inc     hl
-mp_miss1:
-        ld      (hl),d
-mp_nocache:
-        pop     de
-        pop     af
-        or      a
-        ret
 
 ; hl = the cache entry of cell a = row, b = column; carry if the cell is not in the map.  Keeps a, b, c, de.
 mp_entry:
@@ -359,7 +326,7 @@ mp_cell_nc:
         xor     c
         and     7
         jr      z,mp_solid
-        call    mp_double               ; the picture doubled across, into mp_pix
+        call    mp_double               ; the picture doubled across, into mp_cellx2
 mp_draw_pix:
         ld      a,(mp_v2)
         or      a
@@ -370,9 +337,9 @@ mp_draw_pix:
         and     7
         out     (PORT_ALU),a
         ld      hl,(mp_scr)
-        ld      de,mp_pix
+        ld      de,mp_cellx2
         ld      bc,79
-        call    mp_copy
+        call    mp_rows_copy
         ld      a,(mp_attr)
         rrca
         rrca
@@ -380,9 +347,9 @@ mp_draw_pix:
         and     7
         out     (PORT_ALU),a
         ld      hl,(mp_scr)
-        ld      de,mp_pix
+        ld      de,mp_cellx2
         ld      bc,79
-        call    mp_cpl
+        call    mp_rows_cpl
 mp_alu_end:
         call    mp_alu_off
         jp      mp_poll
@@ -398,7 +365,7 @@ mp_solid:
         out     (PORT_ALU),a
         ld      hl,(mp_scr)
         ld      bc,79
-        call    mp_ones
+        call    mp_rows_ones
         jr      mp_alu_end
 
 ; Each plane is drawn one of four ways by its ink and paper bits: mp_k[plane] = ink | paper << 1
@@ -441,7 +408,7 @@ mp_pl_d:
         ld      a,(mp_pn)
         call    mp_plane
         ld      hl,(mp_scr)
-        ld      de,mp_pix
+        ld      de,mp_cellx2
         ld      bc,79
         ret                             ; into the routine
 mp_pl_next:
@@ -554,8 +521,8 @@ mp_ktab:
         defb    0,0,0,0,0,0,' ',27
         defb    0,10,8,0,0,'-',0,0
 
-; Draw the cell one way: hl = the cell, de = mp_pix, bc = 79 (80 less the byte stepped over)
-mp_zero:
+; Draw the cell one way: hl = the cell, de = mp_cellx2, bc = 79 (80 less the byte stepped over)
+mp_rows_zero:
         REPT    8
         ld      (hl),0
         inc     hl
@@ -563,7 +530,7 @@ mp_zero:
         add     hl,bc
         ENDR
         ret
-mp_ones:
+mp_rows_ones:
         REPT    8
         ld      (hl),$FF
         inc     hl
@@ -571,7 +538,7 @@ mp_ones:
         add     hl,bc
         ENDR
         ret
-mp_copy:
+mp_rows_copy:
         REPT    8
         ld      a,(de)
         ld      (hl),a
@@ -583,7 +550,7 @@ mp_copy:
         add     hl,bc
         ENDR
         ret
-mp_cpl:
+mp_rows_cpl:
         REPT    8
         ld      a,(de)
         cpl
@@ -598,7 +565,7 @@ mp_cpl:
         ENDR
         ret
 mp_ways:
-        defw    mp_zero, mp_copy, mp_cpl, mp_ones
+        defw    mp_rows_zero, mp_rows_copy, mp_rows_cpl, mp_rows_ones
 
 ; mp_scr = the address of cell a = row, b = column: row * 640 is (row * 5) << 7.  Uses a, hl.
 mp_scraddr:
@@ -621,9 +588,9 @@ mp_scraddr:
         ld      (mp_scr),hl
         ret
 
-; The 8 bytes at de doubled across into mp_pix.  Uses a, bc, de, hl.
+; The 8 bytes at de doubled across into mp_cellx2.  Uses a, bc, de, hl.
 mp_double:
-        ld      hl,mp_pix
+        ld      hl,mp_cellx2
         REPT    8
         ld      a,(de)
         inc     de
@@ -671,7 +638,7 @@ ta_cell:
         xor     a
         call    mp_plane                ; the blue plane
         ld      hl,(mp_scr)
-        ld      de,mp_pix
+        ld      de,mp_cellx2
         ld      b,8
 ta_rd:
         ld      a,(hl)
@@ -732,9 +699,9 @@ _plat_put_overlay:
         ld      a,7
         out     (PORT_ALU),a
         ld      hl,(mp_scr)
-        ld      de,mp_pix
+        ld      de,mp_cellx2
         ld      bc,79
-        call    mp_copy
+        call    mp_rows_copy
         jp      mp_alu_end
 mp_ov_planes:
         xor     a                       ; the pixels into each plane in turn: or them in
@@ -747,11 +714,11 @@ mp_ov_planes:
         out     (PLANE_OFF),a
         jp      mp_poll
 
-; mp_pix ORed into plane a
+; mp_cellx2 ORed into plane a
 mp_or:
         call    mp_plane
         ld      hl,(mp_scr)
-        ld      de,mp_pix
+        ld      de,mp_cellx2
         ld      bc,79
         REPT    8
         ld      a,(de)
@@ -874,31 +841,6 @@ mp_puts_next:
         inc     b
         jr      mp_puts_next
 
-; DBL[x] is the high nibble of x with every bit doubled (the left byte), DBL[256 + x] the low nibble
-mp_dbl_init:
-        ld      hl,DBL
-        ld      de,mp_nibbles
-        ld      b,16
-mp_dbl_hi:
-        ld      a,(de)
-        inc     de
-        ld      c,16
-mp_dbl_fill:
-        ld      (hl),a
-        inc     hl
-        dec     c
-        jr      nz,mp_dbl_fill
-        djnz    mp_dbl_hi
-        ld      de,DBL + 256
-        ld      b,16
-mp_dbl_lo:
-        push    bc
-        ld      hl,mp_nibbles
-        ld      bc,16
-        ldir
-        pop     bc
-        djnz    mp_dbl_lo
-        ret
 
 ; void plat_init(void)
 ;
@@ -927,8 +869,32 @@ mp_ram:
         ld      bc,$0FFF
         ld      (hl),0
         ldir
+        EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __pc88_tile_backend_x2
+        ld      hl,mp_cache             ; the tile engine, as tile16_init sets it (that would select the console's backend as well): the map's rows
+        ld      (__tile16_shadow),hl
+        ld      a,40
+        ld      (__tile16_cols),a
+        ld      a,MAP_ROWS
+        ld      (__tile16_rows),a
+        xor     a
+        ld      (__tile_ox),a
+        ld      a,MAP_ROW
+        ld      (__tile_oy),a
+        ld      a,1
+        ld      (__tile_wide),a
+        ld      hl,__pc88_tile_backend_x2
+        call    asm_tile_backend_install
+        ld      hl,mp_tile_draw         ; the draws are ours, which call the library's
+        ld      (__tile_vec + 1),hl
+        ld      hl,mp_art_draw
+        ld      (__tile_vec + 22),hl
+        ld      hl,mp_tiles             ; tile_art_table(mp_tiles, 0, pictures)
+        ld      de,0
+        ld      bc,MP_NTILES
+        call    __tile_vec + 3
 mp_up_done:
-        call    mp_dbl_init
+        EXTERN  __pc88_tile_dbl_init
+        call    __pc88_tile_dbl_init    ; the doubling table (at DBL: -pragma-export:__tile_double_table in the Makefile)
         ld      a,$10                   ; port $40 bit 4: no waits on the screen RAM (the original PC-8801 has them)
         out     ($40),a
         ld      a,1                     ; text screen off
@@ -1465,11 +1431,6 @@ mp_inv:
 _plat_exit:
         ret
 
-; The doubled four pixels of each nibble
-        SECTION rodata_user
-mp_nibbles:
-        defb    $00,$03,$0C,$0F,$30,$33,$3C,$3F,$C0,$C3,$CC,$CF,$F0,$F3,$FC,$FF
-
 ; What each map cell shows (40 x 19 words); under the screen, so used only with the RAM paged in
         SECTION bss_user
 mp_cache: defs  40 * MAP_ROWS * 2
@@ -1505,8 +1466,8 @@ mp_box:
 mp_ta:   defs   4                       ; plat_text_attr: the count, the row, the column and the attribute
 mp_k:    defs   4                       ; how each plane is drawn
 mp_pn:   defb   0                       ; the plane being drawn
-mp_pix:  defs   16                      ; the picture doubled across: two bytes a row
-mp_pix3: defs   48                      ; a baked picture doubled across: the three planes, sixteen bytes each
+mp_cellx2: defs  16                      ; the 8 bytes of art doubled across, for the ALU: two bytes a row
+mp_cellbuf: defs 24                     ; the cell being made: three planes of eight bytes
 mp_scr:  defw   0
 mp_tick: defb   0                       ; draws since the keyboard was looked at
 mp_held: defb   0                       ; the code of the key that is down, or 0

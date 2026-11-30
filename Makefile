@@ -216,7 +216,7 @@ $(MULTI8): $(DEPS) $(MULTI8_TILES)
 
 # The NEC PC-8801 in its all-RAM mode (a bootable disk): code and data from $0000, the stack under the uninitialised data,
 # which starts at PC88_BSS and runs over $C000, where the screen is paged in.  It shares the Multi 8's pictures.
-PC88_BSS = 0xB600
+PC88_BSS = 0xB5C0               # (the stack is under it: it was $B600, and the tile engine's variables took 64 bytes of it)
 PC88_CLIB ?=                    # -clib=v1: no ALU, for the original PC-8801 (plane by plane)
 PC88_IMAGE_LIMIT = 0xB100       # (the doubling table is at $B100-$B2FF, and the stack gets the rest, down from the uninitialised data)
 
@@ -232,7 +232,7 @@ endif
 $(PC88): $(DEPS) $(PC88_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +pc88 -subtype=disk $(PC88_CLIB) -create-app $(COMMON) -pragma-include:target/pc88/zpragma.inc \
-	    -Itarget/pc88 -DTARGET_PC88 -Ca-DTARGET_PC88 $(PC88_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-D__crt_org_bss=$(PC88_BSS) $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC88_PLATFORM) -o $(@D)/simcity.bin
+	    -Itarget/pc88 -DTARGET_PC88 -Ca-DTARGET_PC88 $(PC88_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-D__crt_org_bss=$(PC88_BSS) -pragma-export:__tile_double_table=0xB100 $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC88_PLATFORM) -o $(@D)/simcity.bin
 	@size=`wc -c < $(@D)/simcity.bin`; echo "pc88 image: $$size bytes (limit $$(( $(PC88_IMAGE_LIMIT) )))"; \
 	    [ $$size -le $$(( $(PC88_IMAGE_LIMIT) )) ] || { echo "the image runs into the stack"; rm -f $@; exit 1; }
 	@# the placer's variables must be in the low RAM: the screen is paged over $$C000-$$FFFF while it draws

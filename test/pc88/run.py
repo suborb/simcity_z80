@@ -19,6 +19,13 @@ TICKS = 'z88dk-ticks'
 Z88DK = os.environ.get('Z88DK', os.path.expanduser('~/z88dk'))
 os.environ.setdefault('ZCCCFG', os.path.join(Z88DK, 'lib', 'config'))
 LUA_MODEL = 'pc88.lua'
+# the tile engine's sources the placer links with (z88dk's libsrc), and what the game's crt gives them
+_T = os.path.join(Z88DK, 'libsrc', 'classic', 'tile')
+_P = os.path.join(Z88DK, 'libsrc', 'target', 'pc88', 'tile')
+TILE_LIB = [os.path.join(_T, f) for f in ('tile16_put_callee.asm', 'tile_backend_install.asm', 'tile_vars.asm', 'nat_art_table.asm',
+                                          'nat_define.asm', 'nat_flush.asm', 'nat_forget.asm', 'tile_draw_art_callee.asm', 'tile_draw_art_none.asm')] + \
+           [os.path.join(_P, f) for f in ('pc88_tile_draw_x2.asm', 'pc88_tile_backend_x2.asm')] + \
+           [os.path.join(ROOT, 'test/pc88/tile_stubs.asm')]
 ROWS, COLS = 25, 40
 SCREEN = 0xC000
 
@@ -28,14 +35,38 @@ HARNESS = '''        SECTION code_user
         org     $0100
         PUBLIC  _font_8x8_bbc_system, _pc88_v2mode, _view_tile_art, _mm_row
         defc    _view_tile_art = art            ; picture n is at 8 * n from it (the placer only subtracts); the same address as the 1 bit art
-        EXTERN  _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init
+        EXTERN  mp_tiles, _mp_planar, _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init
 start:  ld      sp,$7000
         call    _plat_init
         ld      ix,cases
         call    tiles
         ld      ix,bcases
         call    btiles
+        ld      ix,pcases
+        call    ptiles
         jp      ovdraw
+; cells from 24 bytes (the icons): col, row, the planes, inverse
+ptiles: ld      a,(ix+0)
+        cp      255
+        ret     z
+        ld      h,0
+        ld      l,a
+        push    hl                      ; col
+        ld      l,(ix+1)
+        push    hl                      ; row
+        ld      l,(ix+2)
+        ld      h,(ix+3)
+        push    hl                      ; planes
+        ld      l,(ix+4)
+        ld      h,0
+        push    hl                      ; inverse
+        call    _mp_planar
+        ld      hl,8
+        add     hl,sp
+        ld      sp,hl
+        ld      de,5
+        add     ix,de
+        jr      ptiles
 tiles:
 next:   ld      a,(ix+0)
         cp      255
@@ -202,6 +233,8 @@ bcases2:
         BCASES2
 bcases:
         BCASES
+pcases:
+        PCASES
 cases2:
         CASES2
 cases:
@@ -390,7 +423,7 @@ def scroll_test(v2, steps):
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(blob)
         out = subprocess.run([Z80ASM, '-b', '-m', '-DDBL_AT=0x8000', '-DHAVE_SCROLL', '-I' + ROOT, '-oh.bin', 'h.asm',
-                              os.path.join(ROOT, 'target/pc88/plat_pc88.asm')], cwd=tmp, capture_output=True, text=True)
+                              os.path.join(ROOT, 'target/pc88/plat_pc88.asm')] + TILE_LIB, cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)
             print('FAIL  the scroll test does not assemble')
@@ -430,8 +463,8 @@ def scroll_test(v2, steps):
                 if word != 0xFFFF:
                     bad_cache.append((x, y, 'exposed, word', hex(word)))
                 continue
-            if word != art + 8 * n:
-                bad_cache.append((x, y, hex(word), hex(art + 8 * n)))
+            if word != n:                                       # the tile engine's shadow holds the picture's number
+                bad_cache.append((x, y, hex(word), hex(n)))
             for p in range(3):
                 for r in range(8):
                     for half, px in enumerate(double(blob[n * 24 + p * 8 + r])):
@@ -501,11 +534,14 @@ def run(v2):
     # again later: over the text and the bitmap (drawn), the same (skipped), inverted, another picture, and a neighbour
     baked2 = [(6, 13, 7, 0), (0, 15, 9, 1), (0, 15, 9, 1), (6, 13, 7, 0), (6, 13, 7, 1), (6, 13, 8, 1), (6, 13, 8, 1), (7, 13, 8, 1),
               (6, 13, 8, 0), (25, 21, 31, 0), (22, 3, 300, 0), (22, 3, 300 - 256, 0)]      # pictures that differ in the high byte of the art address
+    # cells from 24 bytes (mp_planar: the icons, in rows 1 and 2, above the map): plain and inverse, and a cell drawn again with another picture
+    planar = [(10, 1, 3, 0), (11, 1, 77, 1), (10, 2, 200, 0), (11, 2, NPIC - 1, 1), (10, 1, 4, 1), (10, 1, 4, 1), (11, 1, 77, 0)]
+    pc = ''.join(f'        defb {c},{r}\n        defw mp_tiles+{n * 24}\n        defb {iv}\n' for c, r, n, iv in planar) + '        defb 255\n'
     # sprite pixels over cells: two baked ones (one inverted), a cell with nothing drawn, and one overlaid twice
     overlays = [(25, 21, 3), (26, 21, 7), (30, 22, 11), (31, 22, 12), (31, 22, 13), (27, 21, 5)]
     ov = ''.join(f'        defb {c},{r}\n        defw art+{a * 8}\n' for c, r, a in overlays) + '        defb 255\n'
     bk = lambda cs: ''.join(f'        defb {c},{r}\n        defw _view_tile_art+{n * 8}\n        defb 0,{iv}\n' for c, r, n, iv in cs) + '        defb 255\n'
-    src = HARNESS.replace('V2FLAG', str(v2)).replace('CELLREC', str(CELLREC)).replace('        CASES2\n', c2).replace('        OVERLAYS\n', ov).replace('        BCASES2\n', bk(baked2)).replace('        BCASES\n', bk(baked)).replace('        BITMAPS\n', bspec).replace('        TEXTS\n', tspec)
+    src = HARNESS.replace('V2FLAG', str(v2)).replace('CELLREC', str(CELLREC)).replace('        CASES2\n', c2).replace('        OVERLAYS\n', ov).replace('        BCASES2\n', bk(baked2)).replace('        BCASES\n', bk(baked)).replace('        PCASES\n', pc).replace('        BITMAPS\n', bspec).replace('        TEXTS\n', tspec)
     src = instrument(src, snapshot=True)
     for col, row, a, attr, inv in spec:
         src += f'        defb {col},{row}\n        defw art+{a * 8}\n        defb {attr},{inv}\n'
@@ -541,6 +577,8 @@ def run(v2):
         cell(col, row, art[a], attr, inv)
     for col, row, n, inv in baked:
         bake(col, row, n, inv)
+    for col, row, n, inv in planar:
+        bake(col, row, n, inv)
     for col, row, a in overlays:                                # white where set: or into each plane
         for p in range(3):
             for r in range(8):
@@ -568,7 +606,7 @@ def run(v2):
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(blob)
         out = subprocess.run([Z80ASM, '-b', '-m', '-DDBL_AT=0x8000', '-I' + ROOT, '-oh.bin', 'h.asm',
-                              os.environ.get('MP_ASM', os.path.join(ROOT, 'target/pc88/plat_pc88.asm'))],
+                              os.environ.get('MP_ASM', os.path.join(ROOT, 'target/pc88/plat_pc88.asm'))] + TILE_LIB,
                              cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)
@@ -594,7 +632,7 @@ def run(v2):
         open(os.path.join(tmp, 'img.bin'), 'wb').write(img)
         mem, m = run_ticks(tmp, syms, snapshot=True)
         if os.environ.get('MP_SYMS'):
-            print({k: hex(v) for k, v in syms.items() if k in ('mp_tiles', 'mp_cache', 'mp_pix3', 'mp_scr', '_view_tile_art', '__data_fcntl_head', '__data_user_head', '__bss_user_head', '__code_user_head', '__rodata_user_head', 'start', 'art', 'cases', 'bcases')})
+            print({k: hex(v) for k, v in syms.items() if k in ('mp_tiles', 'mp_cache', 'mp_cellbuf', 'mp_scr', '_view_tile_art', '__data_fcntl_head', '__data_user_head', '__bss_user_head', '__code_user_head', '__rodata_user_head', 'start', 'art', 'cases', 'bcases')})
         ports = [(p, v) for p, v in m.ports if p != 0xfe]
 
     before_clear = [bytearray(pl) for pl in model]
@@ -837,7 +875,7 @@ def text_attr_test(v2):
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(bytes(345 * 24))
         out = subprocess.run([Z80ASM, '-b', '-m', '-DDBL_AT=0x8000', '-I' + ROOT, '-oh.bin', 'h.asm',
-                              os.path.join(ROOT, 'target/pc88/plat_pc88.asm')], cwd=tmp, capture_output=True, text=True)
+                              os.path.join(ROOT, 'target/pc88/plat_pc88.asm')] + TILE_LIB, cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)
             print('FAIL  the text recolour test does not assemble')
@@ -913,7 +951,7 @@ def minirow_art_test(art=True):
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(bytes(345 * 24))
         out = subprocess.run([Z80ASM, '-b', '-m', '-DDBL_AT=0x8000'] + (['-DHAVE_MINIMAP_ART'] if art else []) + ['-I' + ROOT, '-oh.bin', 'h.asm',
-                              os.path.join(ROOT, 'target/pc88/plat_pc88.asm')], cwd=tmp, capture_output=True, text=True)
+                              os.path.join(ROOT, 'target/pc88/plat_pc88.asm')] + TILE_LIB, cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)
             print('FAIL  the mini map row test does not assemble')
