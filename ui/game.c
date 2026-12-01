@@ -2432,6 +2432,7 @@ static void play_city(void)
             else if (redraw & REDRAW_MAP) {
                 /* A popup can only open from the city, not a mini map.  A full
                    city-view pass overwrites its box without touching status. */
+                plat_map_forget();
                 last_cx = 255;
             }
             if (!(redraw & REDRAW_MAP) || (redraw & REDRAW_ALL)) {
