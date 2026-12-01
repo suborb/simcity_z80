@@ -235,7 +235,7 @@ mp_tile_draw:                           ; de = id (bit 15: the picture complemen
         bit     7,d
         jr      nz,mp_td_inv
         call    __multi8_tile_draw
-        jr      mp_after
+        jr      mp_poll
 mp_td_inv:
         res     7,d
         ld      h,d
@@ -246,10 +246,10 @@ mp_td_inv:
         pop     bc
         ld      hl,mp_cellbuf
         call    __multi8_tile_draw_art  ; (not tile_draw_art: the shadow says what it shows)
-        jr      mp_after
+        jr      mp_poll
 mp_art_draw:
         call    __multi8_tile_draw_art
-mp_after:
+mp_poll:
         IFDEF   HAVE_SOUND
         call    ay_poll
         ENDIF

@@ -59,7 +59,7 @@ _mp_icons:
 ; and its SPC-1500 backend (libsrc/target/spc1500/tile/) draws a cell that has
 ; changed from the pictures in mp_tiles (tile_art_table: 24 bytes each, blue,
 ; red and green planes of eight lines).  What is made up as it is drawn (the
-; cursor, the icons, text in colours) is a tile of 24 bytes in mp_pix3, which
+; cursor, the icons, text in colours) is a tile of 24 bytes in mp_cellbuf, which
 ; tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes
 ; up.
         EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
@@ -109,7 +109,7 @@ mp_tile_draw:
         push    bc
         call    mp_cpl
         pop     bc
-        ld      hl,mp_pix3
+        ld      hl,mp_cellbuf
         jp      __spc1500_tile_draw_art ; (not tile_draw_art: the shadow says what it shows)
 
 ; a = row, b = col: hl and mp_scr = the cell's offset, row * 40 + col.  Uses a,
@@ -192,12 +192,12 @@ mp_pl_go:
         call    mp_cpl
         pop     bc
         pop     af
-        ld      de,mp_pix3
+        ld      de,mp_cellbuf
         jp      mp_draw
 
-; mp_pix3 = the complement of the 24 bytes at de.  Uses a, b, de, hl.
+; mp_cellbuf = the complement of the 24 bytes at de.  Uses a, b, de, hl.
 mp_cpl:
-        ld      hl,mp_pix3
+        ld      hl,mp_cellbuf
         ld      b,24
 mp_cpl_lp:
         ld      a,(de)
@@ -879,7 +879,7 @@ mp_last: defb   0                       ; the key plat_key last returned and tha
 mp_rep:  defw   0                       ; the frame it repeats at
 mp_ta:   defs   4                       ; plat_text_attr: the count, the row, the column and the attribute
 mp_g8:   defs   8                       ; plat_text_attr: the glyph read back
-mp_pix3: defs   24                      ; a cell's three planes as drawn
+mp_cellbuf: defs   24                      ; a cell's three planes as drawn
 ; The line pieces of the boxes' frames, pipes two pixels thick with rounded
 ; corners: 1 top left, 2 top right, 3 bottom left, 4 bottom
 ; right, 5 across, 6 down (codes the frames' strings in plat_config.h have,

@@ -47,7 +47,7 @@ mm_tab:
 ; z88dk's tile engine (include/tile.h) draws the map's pictures: its 16 bit front end keeps the shadow of what each cell of the map shows (mp_cache, a word a cell:
 ; the picture's number, with bit 15 for the cursor's, or $FFFF), and its SMC-777 backend (libsrc/target/smc777/tile/) draws a cell that has changed from the
 ; pictures in mp_tiles (tile_art_table: 32 bytes each, eight lines of four, the left byte first).  What is made up as it is drawn (the cursor, the icons,
-; text in colours) is a tile of 32 bytes in mp_pix, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
+; text in colours) is a tile of 32 bytes in mp_cellbuf, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
         EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
         EXTERN  __smc777_tile_draw, __smc777_tile_draw_art
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __smc777_tile_backend
@@ -78,7 +78,7 @@ mp_tile_draw:
         ex      de,hl
         call    mp_cpl
         pop     bc
-        ld      hl,mp_pix
+        ld      hl,mp_cellbuf
         jp      __smc777_tile_draw_art  ; (not tile_draw_art: the shadow says what it shows)
 
 ; a = row, b = col: hl and mp_scr = the cell's offset, row * 160 + col * 4.  Uses a, hl.
@@ -152,9 +152,9 @@ mp_t_id:
         ld      b,a
         jp      asm_tile16_put          ; de = id, c = x, b = y
 
-; mp_pix = the complement of the 32 bytes at de.  Uses a, b, de, hl.
+; mp_cellbuf = the complement of the 32 bytes at de.  Uses a, b, de, hl.
 mp_cpl:
-        ld      hl,mp_pix
+        ld      hl,mp_cellbuf
         ld      b,32
 mp_cpl_lp:
         ld      a,(de)
@@ -174,7 +174,7 @@ mp_pl_go:
         call    mp_cpl
         pop     bc
         pop     af
-        ld      de,mp_pix
+        ld      de,mp_cellbuf
         jp      mp_draw
 
 ; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t inverse) __smallc
@@ -200,15 +200,15 @@ _mp_planar:
         call    mp_expand
         pop     bc
         pop     af
-        ld      de,mp_pix2
+        ld      de,mp_cellbuf2
         jr      mp_pl_go
 
-; de = 24 bytes, a plane (blue, red, green) of eight lines after another: mp_pix2 = the cell as drawn.  Uses all but IX.
+; de = 24 bytes, a plane (blue, red, green) of eight lines after another: mp_cellbuf2 = the cell as drawn.  Uses all but IX.
 mp_expand:
         push    ix
         push    de
         pop     ix
-        ld      hl,mp_pix2
+        ld      hl,mp_cellbuf2
         ld      a,8
         ex      af,af'
 mp_x_ln:
@@ -1009,8 +1009,8 @@ mm_nc:
 
         SECTION bss_user
 mm_buf:  defs   192                     ; the mini map row: two lines of 96 bytes, and (the two are never wanted at once) the cells being drawn:
-        defc    mp_pix = mm_buf         ; a cell as drawn
-        defc    mp_pix2 = mm_buf + 32   ; a cell expanded from its planes
+        defc    mp_cellbuf = mm_buf         ; a cell as drawn
+        defc    mp_cellbuf2 = mm_buf + 32   ; a cell expanded from its planes
 mp_istate: defs 14                      ; how each icon was drawn: bit 0 selected, 1 affordable, 2 it is on the screen (0: not known)
 
         SECTION code_user

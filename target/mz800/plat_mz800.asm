@@ -258,10 +258,10 @@ mp_t_id:
         jr      nc,mp_pt_direct
         ld      b,a
         call    asm_tile16_put          ; de = id, c = x, b = y
-        jp      mp_poll
+        jp      mp_snd
 mp_pt_direct:
         call    __mz800_tile_draw_1bpp
-        jp      mp_poll
+        jp      mp_snd
 mp_pt_other:                            ; art of the game's own: with its pens (swapped if inverse)
         pop     hl                      ; hl = the art
         ld      a,(mp_inv)
@@ -274,7 +274,7 @@ mp_pt_other:                            ; art of the game's own: with its pens (
         ld      b,a
         ld      a,d
         call    asm_tile16_draw_art_attr  ; hl = art, c = x, b = y, a = the pens
-        jp      mp_poll
+        jp      mp_snd
 
 ; a = the pen byte with ink and paper swapped.  Uses d and e: the row and column are kept.
 mp_swap:
@@ -291,7 +291,7 @@ mp_swap:
         ret
 
 ; keep the sound going while the map is drawn
-mp_poll:
+mp_snd:
         IFDEF   HAVE_SOUND
         EXTERN  ay_poll
         jp      ay_poll                 ; (the sound's ticks go on while the map is drawn)

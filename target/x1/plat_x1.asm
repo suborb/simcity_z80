@@ -111,7 +111,7 @@ mp_zero8:
 ; z88dk's tile engine (include/tile.h) draws the map's pictures: its 16 bit front end keeps the shadow of what each cell of the map shows (mp_cache, a word a cell:
 ; the picture's number, with bit 15 for the cursor's, or $FFFF), and its X1 backend (libsrc/target/x1/tile/) draws a cell that has changed from the pictures in mp_tiles
 ; (tile_art_table: 24 bytes each, blue, red and green planes of eight lines).  What is made up as it is drawn (the cursor, the icons, text in colours) is a tile of 24 bytes
-; in mp_pix3, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
+; in mp_cellbuf, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
         EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
         EXTERN  __x1_tile_draw, __x1_tile_draw_art
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __x1_tile_backend
@@ -155,7 +155,7 @@ mp_tile_draw:
         push    bc
         call    mp_cpl
         pop     bc
-        ld      hl,mp_pix3
+        ld      hl,mp_cellbuf
         jp      __x1_tile_draw_art      ; (not tile_draw_art: the shadow says what it shows)
         ENDIF
 
@@ -240,16 +240,16 @@ mp_pl_go:
         call    mp_cpl
         pop     bc
         pop     af
-        ld      de,mp_pix3
+        ld      de,mp_cellbuf
 mp_pl_draw:
         IFDEF   TARGET_X1TURBOZ
         call    mp_scraddr
         ENDIF
         jp      mp_draw
 
-; mp_pix3 = the complement of the 24 bytes at de.  Uses a, b, de, hl.
+; mp_cellbuf = the complement of the 24 bytes at de.  Uses a, b, de, hl.
 mp_cpl:
-        ld      hl,mp_pix3
+        ld      hl,mp_cellbuf
         ld      b,24
 mp_cpl_lp:
         ld      a,(de)
@@ -401,12 +401,12 @@ mp_cell_nc:
         ld      a,d
         call    mp_scraddr
         call    mp_build
-        ld      de,mp_pix3
+        ld      de,mp_cellbuf
         jp      mp_draw
 
-; The art at mp_src in the colours of mp_attr, as three planes of eight lines in mp_pix3.
+; The art at mp_src in the colours of mp_attr, as three planes of eight lines in mp_cellbuf.
 mp_build:
-        ld      de,mp_pix3
+        ld      de,mp_cellbuf
         ld      a,3
 mp_bd_pl:
         ld      (mp_pn),a
@@ -1095,7 +1095,7 @@ mp_ta:   defs   4                       ; plat_text_attr: the count, the row, th
 mp_pn:   defb   0                       ; the plane being built
         ENDIF
 mp_g8:   defs   8                       ; plat_text_attr: the glyph read back
-mp_pix3: defs   24                      ; a cell's three planes as drawn
+mp_cellbuf: defs   24                      ; a cell's three planes as drawn
 ; The line pieces of the boxes' frames, pipes two pixels thick with rounded corners: 1 top left, 2 top right, 3 bottom left, 4 bottom
 ; right, 5 across, 6 down (codes the frames' strings in plat_config.h have, below the space: mp_char takes them for these)
 mp_box:
