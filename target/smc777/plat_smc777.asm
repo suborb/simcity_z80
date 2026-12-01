@@ -3,10 +3,10 @@
 ; The screen is the 320x200 graphics mode: a nibble a pixel (the left pixel in the high nibble), 160 bytes a pixel row, so a game cell is 8x8
 ; pixels, four bytes wide.  The 32 KB of graphics RAM is not in the Z80's memory but behind I/O ports: OUT (C),A with C = $80 | the address's
 ; high byte (bits 8-14) and B its low byte.  A pixel row y of the text row r is at (y mod 8) * $1000 + r * 160 + the byte in the row, so the
-; cell at row r, column c has its first line at r * 160 + c * 4 and the next lines $1000 on.  A line's four bytes go out with OUTI, which
-; decrements B before the access: a picture is kept as eight lines of four bytes in reverse order (byte 3 first), B = the line's address + 4.
+; cell at row r, column c has its first line at r * 160 + c * 4 and the next lines $1000 on.  z88dk's tile backend (libsrc/target/smc777/tile/)
+; draws the cells (a picture is eight lines of four bytes, the left byte first); the platform's own code reads and writes single bytes.
 ; The colours are the machine's digital ones, a nibble of blue 1, green 2 and red 4 (the pictures' colour numbers have red 2, green 4:
-; mp_cmap and tools/smc777_tiles.py turn them about).
+; tools/smc777_tiles.py, the planar cells and the library's glyph turn them about).
 ;
 ; The keyboard is an 8041's: port $1B has the status (bit 0: a key went down or repeats, bit 6: shift), port $1A the ASCII code.  The 60 Hz
 ; interrupt (port $21 bit 0 enables it) counts frames for plat_idle.
@@ -19,6 +19,7 @@
         defc    TEXT_ATTR = 7           ; white on black
         defc    MAP_ROW = 6             ; the map's cell rows: the only ones with a cache entry
         defc    MAP_ROWS = 19
+        defc    PICS = 345              ; the map's pictures (tools/smc777_tiles.py)
 
 ; The baked map pictures: 32 bytes each
         SECTION rodata_user
@@ -36,10 +37,6 @@ mp_store:
         defc    STORE_SIZE = 768 + 896
         defc    STORE_END = $0108 + STORE_SIZE
 
-; the digital colour of a colour number (bit 0 blue, 1 red, 2 green)
-mp_cmap:
-        defb    0,1,4,5,2,3,6,7
-
 ; the mini map's two lines of a tile, from its colour (bit 3: dimmed to a checker)
 mm_tab:
         defb    $00,$00, $11,$11, $44,$44, $55,$55, $22,$22, $33,$33, $66,$66, $77,$77
@@ -47,28 +44,42 @@ mm_tab:
 
         SECTION code_user
 
-; The cell's 32 bytes from de (eight lines of four bytes, the last first) to the screen cell mp_scr.  Uses all but IX.
+; z88dk's tile engine (include/tile.h) draws the map's pictures: its 16 bit front end keeps the shadow of what each cell of the map shows (mp_cache, a word a cell:
+; the picture's number, with bit 15 for the cursor's, or $FFFF), and its SMC-777 backend (libsrc/target/smc777/tile/) draws a cell that has changed from the
+; pictures in mp_tiles (tile_art_table: 32 bytes each, eight lines of four, the left byte first).  What is made up as it is drawn (the cursor, the icons,
+; text in colours) is a tile of 32 bytes in mp_pix, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
+        EXTERN  asm_tile16_put, asm_tile_draw_art, asm_tile_glyph, __tile_vec
+        EXTERN  __smc777_tile_draw, __smc777_tile_draw_art
+        EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __smc777_tile_backend
+
+; a = row, b = col, de = 32 bytes (eight lines of four, the left byte first) drawn in the cell.  Uses all but IX.
 mp_draw:
-        ld      hl,(mp_scr)
-        ex      de,hl                   ; hl = the picture, de = the cell's offset
-        ld      a,e
-        add     a,4
-        ld      e,a                     ; e = the line's B
-        ld      a,d
-        or      $80
-        ld      c,a
-        ld      b,e
-        REPT    8
-        outi
-        outi
-        outi
-        outi
-        ld      b,e
-        ld      a,c
-        add     a,$10
-        ld      c,a
-        ENDR
-        ret
+        ld      c,b
+        sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
+        ld      b,a
+        ex      de,hl
+        jp      asm_tile_draw_art
+
+; The engine's draw: de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
+mp_tile_draw:
+        bit     7,d
+        jp      z,__smc777_tile_draw
+        res     7,d
+        push    bc
+        ld      h,d
+        ld      l,e
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl
+        add     hl,hl                   ; 32 * n
+        ld      de,mp_tiles
+        add     hl,de
+        ex      de,hl
+        call    mp_cpl
+        pop     bc
+        ld      hl,mp_pix
+        jp      __smc777_tile_draw_art  ; (not tile_draw_art: the shadow says what it shows)
 
 ; a = row, b = col: hl and mp_scr = the cell's offset, row * 160 + col * 4.  Uses a, hl.
 mp_scraddr:
@@ -102,7 +113,7 @@ mp_scraddr:
 _plat_put_tile:
         ld      hl,2
         add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
+        ld      a,(hl)                  ; inverse (0 or 1)
         inc     hl
         inc     hl
         inc     hl
@@ -111,45 +122,59 @@ _plat_put_tile:
         inc     hl
         ld      d,(hl)
         inc     hl
-        ld      a,(hl)
+        ld      b,(hl)                  ; row
         inc     hl
         inc     hl
-        ld      b,(hl)
-        call    mp_cached
-        ret     c
-        ; a = row, b = col, c = inverse, de = art
+        ld      c,(hl)                  ; col
         push    af
-        push    bc
         ex      de,hl
         ld      de,_view_tile_art
         or      a
         sbc     hl,de                   ; 8 * n
-        add     hl,hl
-        add     hl,hl                   ; 32 * n
-        ld      de,mp_tiles
-        add     hl,de
-        ex      de,hl                   ; de = its pixels
-        pop     bc
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l                       ; n
         pop     af
-mp_pl_go:
-        bit     0,c
-        jr      z,mp_pl_draw
-        push    af                      ; the complement into mp_pix
-        push    bc
+        or      a
+        ld      d,h
+        ld      e,l
+        jr      z,mp_t_id
+        set     7,d                     ; the cursor: the same picture complemented, which is another id
+mp_t_id:
+        ld      a,b
+        sub     MAP_ROW                 ; (the engine adds its origin back)
+        jp      c,mp_tile_draw          ; not in the map's rows (the engine does not clip): drawn as it is
+        cp      MAP_ROWS
+        jp      nc,mp_tile_draw
+        ld      b,a
+        jp      asm_tile16_put          ; de = id, c = x, b = y
+
+; mp_pix = the complement of the 32 bytes at de.  Uses a, b, de, hl.
+mp_cpl:
         ld      hl,mp_pix
         ld      b,32
-mp_cpl:
+mp_cpl_lp:
         ld      a,(de)
         xor     $77
         ld      (hl),a
         inc     de
         inc     hl
-        djnz    mp_cpl
+        djnz    mp_cpl_lp
+        ret
+
+; a = row, b = col, c = inverse, de = 32 bytes (eight lines of four): drawn in the cell, or its complement.
+mp_pl_go:
+        bit     0,c
+        jp      z,mp_draw
+        push    af
+        push    bc
+        call    mp_cpl
         pop     bc
         pop     af
         ld      de,mp_pix
-mp_pl_draw:
-        call    mp_scraddr
         jp      mp_draw
 
 ; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t inverse) __smallc
@@ -204,27 +229,27 @@ mp_x_done:
         pop     ix
         ret
 
-; a byte of the line (two pixels, the right one first: the bytes are kept last first) from the planes in b, d and e
+; a byte of the line (two pixels, the left one in the high nibble) from the planes in b, d and e
 mp_x_byte:
         xor     a
-        srl     d
+        sla     d
         rla
-        srl     e
+        sla     e
         rla
-        srl     b
+        sla     b
         rla                             ; red 4, green 2, blue 1
+        add     a,a
+        add     a,a
+        add     a,a
+        add     a,a
         ld      c,a
         xor     a
-        srl     d
+        sla     d
         rla
-        srl     e
+        sla     e
         rla
-        srl     b
+        sla     b
         rla
-        add     a,a
-        add     a,a
-        add     a,a
-        add     a,a
         or      c
         ld      (hl),a
         inc     hl
@@ -255,41 +280,7 @@ _mp_tile1:
         inc     hl
         inc     hl
         ld      b,(hl)
-        call    mp_forget
         jr      mp_cell_nc
-
-; A map cell that already shows this picture is left alone: mp_cache has a word for each cell of the map, its art address xor the inverse
-; flag (art addresses differ by 8 or more), or $FFFF if it shows something else.  a = row, b = col, c = inverse, de = art.  Carry if it is
-; as wanted; else the entry is updated.  Keeps a, b, c, de.
-mp_cached:
-        push    af
-        push    de
-        call    mp_entry
-        jr      c,mp_nocache
-        ld      a,e
-        xor     c
-        ld      e,a                     ; de = the word
-        ld      a,(hl)
-        cp      e
-        jr      nz,mp_miss
-        inc     hl
-        ld      a,(hl)
-        cp      d
-        jr      nz,mp_miss1
-        pop     de
-        pop     af
-        scf
-        ret
-mp_miss:
-        ld      (hl),e
-        inc     hl
-mp_miss1:
-        ld      (hl),d
-mp_nocache:
-        pop     de
-        pop     af
-        or      a
-        ret
 
 ; hl = the cache entry of cell a = row, b = column; carry if the cell is not in the map.  Keeps a, b, c, de.
 mp_entry:
@@ -355,94 +346,16 @@ mp_fg_no:
         ld      (hl),$FF
         ret
 
-; Other drawing in a cell: the cache no longer applies.  a = row, b = col, c = attribute, de = 8 bytes of art.
+; A glyph in a cell by the library's glyph slot (the screen's cells: the shadow is not touched, plat_map_forget says what a popup has covered).
+; a = row, b = col, c = attribute, de = 8 bytes of art.
 mp_cell:
-        call    mp_forget
 mp_cell_nc:
-        ld      (mp_src),de
-        ld      d,a
-        ld      a,c
-        ld      (mp_attr),a
-        ld      a,d
-        call    mp_scraddr
-        call    mp_build
-        ld      de,mp_pix
-        jp      mp_draw
-
-; The art at mp_src in the colours of mp_attr, as the cell mp_pix.
-mp_build:
-        push    ix
-        ld      a,(mp_attr)
-        and     7
-        call    mp_nib
-        ld      c,a                     ; the ink
-        ld      a,(mp_attr)
-        rrca
-        rrca
-        rrca
-        and     7
-        call    mp_nib
-        ld      b,a                     ; the paper
-        ld      a,c
-        add     a,a
-        add     a,a
-        add     a,a
-        add     a,a
-        or      c
-        ld      d,a                     ; the ink in both nibbles
-        ld      a,b
-        add     a,a
-        add     a,a
-        add     a,a
-        add     a,a
-        or      b
-        ld      b,a                     ; the paper in both
-        xor     d
-        ld      d,a                     ; where they differ: a pixel's byte is b xor (d and its mask)
-        ld      ix,(mp_src)
-        ld      hl,mp_pix
-        ld      a,8
-        ex      af,af'
-mp_bl_ln:
-        ld      c,(ix+0)
-        inc     ix
-        call    mp_bl_byte
-        call    mp_bl_byte
-        call    mp_bl_byte
-        call    mp_bl_byte
-        ex      af,af'
-        dec     a
-        jr      z,mp_bl_done
-        ex      af,af'
-        jp      mp_bl_ln
-mp_bl_done:
-        pop     ix
-        ret
-
-; a byte of the glyph line in c (two pixels, the right one first), the ink and paper in d and b
-mp_bl_byte:
-        rrc     c
-        sbc     a,a
-        and     $0F
-        ld      e,a
-        rrc     c
-        sbc     a,a
-        and     $F0
-        or      e
-        and     d
-        xor     b
-        ld      (hl),a
-        inc     hl
-        ret
-
-; a = the colour number (0-7): a = its digital colour.  Uses hl, de.
-mp_nib:
-        ld      e,a
-        ld      d,0
-        ld      hl,mp_cmap
-        add     hl,de
-        ld      a,(hl)
-        ret
+        ex      de,hl                   ; hl = the art
+        ld      e,a                     ; row
+        ld      a,c                     ; the attribute
+        ld      c,b                     ; col
+        ld      b,e                     ; row
+        jp      asm_tile_glyph
 
 ; void plat_text_attr(uint8_t col, uint8_t row, uint8_t n, uint8_t attr) __smallc
 ; Recolours n cells of text already drawn: the glyph is read back from the screen (where it was drawn white on black: a pixel is set if its
@@ -469,7 +382,6 @@ ta_cell:
         ld      a,(mp_ta + 2)
         ld      b,a
         ld      a,(mp_ta + 1)
-        call    mp_forget
         call    mp_scraddr
         ld      e,l                     ; the first line's B
         ld      a,h
@@ -681,7 +593,6 @@ mp_ch_font:
 ; A space: b = col, c = row, a black cell (nothing to work out)
 mp_space:
         ld      a,c
-        call    mp_forget
         call    mp_scraddr
         ld      e,l                     ; the first line's B
         ld      a,h
@@ -819,6 +730,26 @@ mp_pcg:
         ld      a,e
         cp      STORE_END % 256
         jr      nz,mp_pcg
+        ld      hl,mp_cache             ; the tile engine, as tile16_init sets it: the map's rows (the font and the icons have gone to the PCG RAM, and
+        ld      (__tile16_shadow),hl    ; the room they were in is the shadow, which plat_clear fills)
+        ld      a,40
+        ld      (__tile16_cols),a
+        ld      a,MAP_ROWS
+        ld      (__tile16_rows),a
+        xor     a
+        ld      (__tile_ox),a
+        ld      a,MAP_ROW
+        ld      (__tile_oy),a
+        ld      a,1
+        ld      (__tile_wide),a
+        ld      hl,__smc777_tile_backend
+        call    asm_tile_backend_install
+        ld      hl,mp_tile_draw         ; the draw is ours, which calls the library's
+        ld      (__tile_vec + 1),hl
+        ld      hl,mp_tiles             ; tile_art_table(mp_tiles, 0, PICS): the pictures
+        ld      de,0
+        ld      bc,PICS
+        call    __tile_vec + 3
         ld      a,195                   ; our frame interrupt (IM 1: the crt's jump to its own handler is replaced)
         ld      ($0038),a
         ld      hl,mp_isr
@@ -844,12 +775,17 @@ mp_cl:
         djnz    mp_cl
         inc     c
         jr      nz,mp_clear_lp
-        ld      hl,mp_istate            ; no icon is on the screen,
+        ; fall into plat_map_forget
+
+; void plat_map_forget(void): no cell of the map shows what the shadow says (text or pictures were drawn over it), and no icon is on the screen
+        PUBLIC  _plat_map_forget
+_plat_map_forget:
+        ld      hl,mp_istate
         ld      de,mp_istate + 1
         ld      bc,13
         ld      (hl),0
         ldir
-        ld      hl,mp_cache             ; and no cell shows what the cache says
+        ld      hl,mp_cache
         ld      de,mp_cache + 1
         ld      bc,40 * MAP_ROWS * 2 - 1
         ld      (hl),$FF
@@ -1079,7 +1015,6 @@ mp_istate: defs 14                      ; how each icon was drawn: bit 0 selecte
 
         SECTION code_user
 mp_up:   defb   0                       ; plat_init has run: our interrupt is in
-mp_attr: defb   0                       ; the cell's attribute
 mp_src:  defw   0                       ; the art being drawn
 mp_scr:  defw   0                       ; the cell's offset
 mp_clock: defw  0
