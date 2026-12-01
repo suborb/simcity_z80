@@ -23,7 +23,7 @@ LUA_MODEL = 'pc88.lua'
 _T = os.path.join(Z88DK, 'libsrc', 'classic', 'tile')
 _P = os.path.join(Z88DK, 'libsrc', 'target', 'pc88', 'tile')
 TILE_LIB = [os.path.join(_T, f) for f in ('tile16_put_callee.asm', 'tile_backend_install.asm', 'tile_vars.asm', 'nat_art_table.asm',
-                                          'nat_define.asm', 'nat_flush.asm', 'nat_forget.asm', 'tile_draw_art_callee.asm', 'tile_draw_art_none.asm')] + \
+                                          'nat_define.asm', 'nat_flush.asm', 'nat_forget.asm', 'tile_draw_art_callee.asm', 'tile_draw_art_none.asm', 'tile_glyph_callee.asm', 'tile_glyph_font_callee.asm', 'tile_glyph_none.asm')] + \
            [os.path.join(_P, f) for f in ('pc88_tile_draw_x2.asm', 'pc88_tile_backend_x2.asm')] + \
            [os.path.join(ROOT, 'test/pc88/tile_stubs.asm')]
 ROWS, COLS = 25, 40
