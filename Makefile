@@ -453,6 +453,8 @@ $(MZ800): $(DEPS)
 	    echo "mz800: the program and its data end at $$dtail, the uninitialised data at $$tail (the stack is the top of memory)"; \
 	    ctail=`sed -n 's/^__code_driver_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
 	    [ $$(( 0x$$ctail )) -le 32768 ] || { echo "the drawing code (section code_driver) ends at $$ctail, past the video RAM window at $$8000"; rm -f $@; exit 1; }; \
+	    ttail=`sed -n 's/^__code_tile_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
+	    [ $$(( 0x$$ttail )) -le 32768 ] || { echo "the tile engine's code (section code_tile) ends at $$ttail, past the video RAM window at $$8000"; rm -f $@; exit 1; }; \
 	    [ $$(( 0x$$tail )) -le $$(( $(MZ800_TOP) )) ] || { echo "the uninitialised data runs into the stack"; rm -f $@; exit 1; }; \
 	    [ $$(( 1 + ( 0x$$dtail - 0x2000 + 255 ) / 256 )) -le $(MZ800_SLOT_BASE) ] || { echo "the program runs into the save slots (logical sector $(MZ800_SLOT_BASE): target/mz800/plat_files.c)"; rm -f $@; exit 1; }
 
