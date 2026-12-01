@@ -112,7 +112,7 @@ mp_zero8:
 ; the picture's number, with bit 15 for the cursor's, or $FFFF), and its X1 backend (libsrc/target/x1/tile/) draws a cell that has changed from the pictures in mp_tiles
 ; (tile_art_table: 24 bytes each, blue, red and green planes of eight lines).  What is made up as it is drawn (the cursor, the icons, text in colours) is a tile of 24 bytes
 ; in mp_pix3, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
-        EXTERN  asm_tile16_put, asm_tile_draw_art, asm_tile_glyph, __tile_vec
+        EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
         EXTERN  __x1_tile_draw, __x1_tile_draw_art
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __x1_tile_backend
         IFDEF   FINE_ZONE_LEVELS
@@ -127,7 +127,7 @@ mp_draw:
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ex      de,hl
-        call    asm_tile_draw_art
+        call    asm_tile16_draw_art
 mp_snd:
         IFDEF   HAVE_SOUND
         jp      ay_poll                 ; (the sound's ticks go on while the screen is drawn)

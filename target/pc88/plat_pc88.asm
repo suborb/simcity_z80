@@ -94,7 +94,7 @@ mp_alu_end:
 ;   mp_entry            a = row, b = col: hl = the shadow's entry; carry if it is not in the map
 ;   mp_tile_draw        the tile engine's draw slot: de = id (bit 15: the complement), c = x, b = y
 ; (mp_cellx2 is the 8 bytes of art doubled across, 16 bytes, for the ALU.)
-        EXTERN  asm_tile16_put, asm_tile_draw_art, __tile_vec, __pc88_tile_alu
+        EXTERN  asm_tile16_put, asm_tile16_draw_art, __tile_vec, __pc88_tile_alu
         defc    mp_mode = __pc88_tile_alu       ; port $32 with the ALU off (the V2 machines): the library's glyph is told it, and 0 means a V1
         EXTERN  __pc88_tile_draw_x2, __pc88_tile_draw_art_x2
         defc    MP_NTILES = (mp_tiles_end - mp_tiles) / 24      ; the pictures
@@ -237,7 +237,7 @@ mp_draw:
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ld      hl,mp_cellbuf
-        jp      asm_tile_draw_art
+        jp      asm_tile16_draw_art
 
 ; Page in plane a.  Uses a, c.
 mp_plane:

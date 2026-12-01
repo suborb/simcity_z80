@@ -48,7 +48,7 @@ mm_tab:
 ; the picture's number, with bit 15 for the cursor's, or $FFFF), and its SMC-777 backend (libsrc/target/smc777/tile/) draws a cell that has changed from the
 ; pictures in mp_tiles (tile_art_table: 32 bytes each, eight lines of four, the left byte first).  What is made up as it is drawn (the cursor, the icons,
 ; text in colours) is a tile of 32 bytes in mp_pix, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
-        EXTERN  asm_tile16_put, asm_tile_draw_art, asm_tile_glyph, __tile_vec
+        EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
         EXTERN  __smc777_tile_draw, __smc777_tile_draw_art
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __smc777_tile_backend
 
@@ -58,7 +58,7 @@ mp_draw:
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ex      de,hl
-        jp      asm_tile_draw_art
+        jp      asm_tile16_draw_art
 
 ; The engine's draw: de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
 mp_tile_draw:

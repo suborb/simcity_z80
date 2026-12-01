@@ -84,7 +84,7 @@ _mp_icons:
         IFDEF   HAVE_SOUND
         EXTERN  snd_init, ay_poll
         ENDIF
-        EXTERN  asm_tile16_put, asm_tile_draw_art, __tile_vec
+        EXTERN  asm_tile16_put, asm_tile16_draw_art, __tile_vec
         defc    MP_NTILES = (mp_tiles_end - mp_tiles) / 24      ; the pictures
 
 ; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
@@ -226,7 +226,7 @@ mp_draw:
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ld      hl,mp_cellbuf
-        jp      asm_tile_draw_art
+        jp      asm_tile16_draw_art
 
 ; The backend's draws, in front of the library's: the keyboard and the sound are looked at after each cell it draws (a redraw takes long
 ; enough for a short press to come and go between the game's own polls, and the sound's ticks go on while the screen is drawn)

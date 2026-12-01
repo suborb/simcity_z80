@@ -54,7 +54,7 @@ mb1:    ld      a,(hl)
         ENDIF
 ; The tile engine, as tile16_init sets it (that would select the console's backend as well): the map's rows of 40 cells; the backend; the art
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __mz800_tile_backend_1bpp
-        EXTERN  asm_tile16_put, asm_tile_draw_art_attr, __tile_vec, __mz800_tile_draw_1bpp
+        EXTERN  asm_tile16_put, asm_tile16_draw_art_attr, __tile_vec, __mz800_tile_draw_1bpp
 mp_engine_init:
         ld      hl,mp_cache
         ld      (__tile16_shadow),hl
@@ -273,7 +273,7 @@ mp_pt_other:                            ; art of the game's own: with its pens (
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ld      a,d
-        call    asm_tile_draw_art_attr  ; hl = art, c = x, b = y, a = the pens
+        call    asm_tile16_draw_art_attr  ; hl = art, c = x, b = y, a = the pens
         jp      mp_poll
 
 ; a = the pen byte with ink and paper swapped.  Uses d and e: the row and column are kept.

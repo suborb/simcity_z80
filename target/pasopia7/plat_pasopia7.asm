@@ -132,7 +132,7 @@ mp_fetch:
 ; the picture's number, with bit 15 for the cursor's, or $FFFF), and its Pasopia 7 backend draws a cell that has changed, by copying the picture's three planes from the
 ; art in the video RAM (tile_art_table(SPARE, 0, PICS): the window address of the art, 8 bytes a plane a picture) inside it.  What is made up as it is drawn (the
 ; cursor, a sprite over a picture, the icons, text in colours) is a cell of 24 bytes in mp_cellbuf, which tile_draw_art draws (and forgets in the shadow).
-        EXTERN  asm_tile16_put, asm_tile_draw_art, __tile_vec
+        EXTERN  asm_tile16_put, asm_tile16_draw_art, __tile_vec
         EXTERN  __pasopia7_tile_draw, __pasopia7_tile_draw_art
 ;
 ; The routines that make a cell have the same names and registers in plat_multi8.asm and plat_pc88.asm:
@@ -153,7 +153,7 @@ mp_draw:
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ld      hl,mp_cellbuf
-        jp      asm_tile_draw_art
+        jp      asm_tile16_draw_art
 
 ; The engine's draw: de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
 mp_tile_draw:
