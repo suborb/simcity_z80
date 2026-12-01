@@ -2,11 +2,10 @@
 ; The video RAM is paged in at $8000-$9FFF (IN ($E0); IN ($E1) takes it out) only while drawing, so this code is below $8000 and reads nothing above it meanwhile: the art and
 ; font are copied to abuf first, bit reversed (a byte's leftmost pixel is its bit 0; the art has it in bit 7).  Both planes are at the same addresses: the write format ($CC)
 ; picks one.  A pixel is a pen (plane I bit + 2 * plane II bit); pens 0-3 are green, yellow, blue, red, as on the PC-6001mkII, whose art this uses.
-; A cell is an ink pen (bits 0-1) and a paper pen (bits 2-3) over a 1 bit picture, so in each plane its 8 bytes are all 0, all $FF, the picture or its complement: pl_zero,
-; pl_ones, pl_copy, pl_comp.
+; A cell is an ink pen (bits 0-1) and a paper pen (bits 2-3) over a 1 bit picture, so in each plane its 8 bytes are all 0, all $FF, the picture or its complement.
 ; z88dk's tile engine (include/tile.h) keeps the shadow of what each cell of the map shows (mp_cache, a word a cell: the picture's number, with bit 15 for the cursor's, or $FFFF) and its
 ; MZ-800 backend for art of one bit a pixel and a pen byte a tile (TILE_FMT_1BPP_ATTRS) draws a cell that changed: the pictures are the engine's own table (8 * 345 bytes of art, then 345 pens),
-; registered as it is.  The icons and the bars give their own art and pens: tile_draw_art_attr.  Text and the sprites are drawn straight into the planes and forget the cell in the shadow.
+; registered as it is.  The icons and the bars give their own art and pens: tile_draw_art_attr.  Text goes through the engine's glyph slot (which leaves the shadow alone: plat_map_forget is for a popup that has covered the map); the sprites are drawn straight into the planes and forget the cell in the shadow.
 ;
 ; The routines that make a cell are as thin as the engine allows: of those plat_multi8.asm, plat_pasopia7.asm and plat_pc88.asm share, this machine has
 ;   mp_entry            a = row, b = col: hl = the shadow's entry; carry if it is not in the map
@@ -30,6 +29,7 @@
         defc    PLANE0 = $8000
         defc    MAP_ROW = 6             ; the map's cell rows: the only ones with an entry in the engine's shadow
         defc    MAP_ROWS = 19
+        defc    TEXT_PENS = 1 + 2 * 4   ; text: ink pen 1 on paper pen 2 (plane I the glyph, plane II its complement)
 
 ; void mz_mode_bitmap(void): RAM in at $0000 and $E000, the 320x200 4 colour mode with the video RAM paged in, the palette (pens 0 to 3: green, yellow, blue, red; the bright
 ; ones of the IGRB colours: 1 blue, 2 red, 4 green, 8 bright)
@@ -116,12 +116,17 @@ _plat_text_clear:
         ld      (hl),$ff
         ldir
         in      a,($e1)
-        ld      hl,mp_cache             ; and nothing is remembered of the cells
+        ; fall into plat_map_forget
+
+; void plat_map_forget(void): no cell of the map shows what the shadow says (text was drawn over it), and the icons are to be drawn again
+        PUBLIC  _plat_map_forget
+_plat_map_forget:
+        ld      hl,mp_cache
         ld      de,mp_cache + 1
         ld      bc,40 * MAP_ROWS * 2 - 1
         ld      (hl),$ff
         ldir
-        ld      hl,_mz_icon_state       ; the icons are to be drawn again
+        ld      hl,_mz_icon_state
         ld      de,_mz_icon_state + 1
         ld      bc,13
         ld      (hl),0
@@ -191,30 +196,6 @@ daddr:  ld      h,0
         inc     h
 da1:    ld      de,PLANE0
         add     hl,de
-        ret
-
-; The plane routines the text uses: hl = the cell's address in the plane, de = the art, bc = 40 (a pixel row)
-pl_copy:
-        REPT    7
-        ld      a,(de)
-        inc     de
-        ld      (hl),a
-        add     hl,bc
-        ENDR
-        ld      a,(de)
-        ld      (hl),a
-        ret
-pl_comp:
-        REPT    7
-        ld      a,(de)
-        inc     de
-        cpl
-        ld      (hl),a
-        add     hl,bc
-        ENDR
-        ld      a,(de)
-        cpl
-        ld      (hl),a
         ret
 
 ; ---- the cells the engine draws
@@ -351,30 +332,11 @@ gtext:  sub     32
         add     hl,de
         jr      gdraw
 gblank: ld      hl,blank
-gdraw:  push    hl                      ; the glyph
-        ld      a,c
-        call    mp_forget               ; the cell shows text now
-        call    daddr
-        pop     de
-        push    hl
-        ex      de,hl
-        call    copy8rev                ; (the glyph copied, as for a cell)
-        pop     hl
-        in      a,($e0)
-        push    hl
-        ld      de,abuf
-        ld      bc,40
-        ld      a,$01
-        out     ($cc),a
-        call    pl_copy
-        pop     hl
-        ld      de,abuf
-        ld      bc,40
-        ld      a,$02
-        out     ($cc),a
-        call    pl_comp
-        in      a,($e1)
-        ret
+gdraw:  ld      a,b                     ; the library's glyph slot: hl = the glyph, c = x, b = y (screen cells: no origin, and the shadow is not touched:
+        ld      b,c                     ; plat_map_forget says what a popup has covered), a = the pens, ink 1 (bits 0-1) on paper 2 (bits 2-3)
+        ld      c,a
+        ld      a,TEXT_PENS
+        jp      __tile_vec + 24
 
 ; void plat_put(uint8_t col, uint8_t row, uint8_t ch) __smallc
 _plat_put:

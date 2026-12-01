@@ -9,6 +9,7 @@
 #define MAX_VIEW_H 25
 #define MODAL_ROWS 24
 #define HAVE_TILES
+#define HAVE_TILE_SHADOW        /* the map's cells are the tile engine's (plat_map_forget) */
 #define HAVE_POPUP_MENU
 #define HAVE_BUDGET
 #define HAVE_BUDGET_CAPS                /* the budget screen takes O P Q A in either case */
