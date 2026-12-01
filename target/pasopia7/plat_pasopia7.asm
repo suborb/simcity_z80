@@ -222,7 +222,7 @@ mp_cpl_lp:
 ; A map picture: art is _view_tile_art + 8 * n, which is also the picture's offset in the spare area.  The attribute is not used; `inverse` draws the complement (the cursor).
         PUBLIC  _plat_put_tile
 _plat_put_tile:
-        call    mp_snd
+        call    mp_poll
         ld      hl,2
         add     hl,sp
         ld      a,(hl)                  ; inverse
@@ -562,7 +562,7 @@ ta_next:
         ret
 
 ; The sound's ticks: called at the start of the drawing routines and of the waits (the sound has no interrupt: the frames are counted by looking).  Uses af, bc, de, hl.
-mp_snd:
+mp_poll:
         IFDEF   HAVE_SOUND
         jp      ay_poll
         ELSE
@@ -609,7 +609,7 @@ mp_flush:
         ld      a,(mp_dirty)
         or      a
         ret     z
-        call    mp_snd
+        call    mp_poll
         xor     a
         ld      (mp_dirty),a
         ld      (mp_fr),a
@@ -701,7 +701,7 @@ mp_fl_nrow:
 ; sprite ORed over it.
         PUBLIC  _plat_put_overlay
 _plat_put_overlay:
-        call    mp_snd
+        call    mp_poll
         ld      hl,2
         add     hl,sp
         ld      e,(hl)
@@ -777,7 +777,7 @@ mp_ov_b:
 ; A cell of a bar chart: 8 bytes of art in the colour ink on black, and the white pixels of 8 more over it, drawn once.
         PUBLIC  _mp_chart_cell
 _mp_chart_cell:
-        call    mp_snd
+        call    mp_poll
         ld      hl,2
         add     hl,sp
         ld      a,(hl)
@@ -1188,7 +1188,7 @@ mp_clr:
 ; down is shift and up).
         PUBLIC  _plat_key
 _plat_key:
-        call    mp_snd
+        call    mp_poll
         call    mp_flush                ; (a screen of text is drawn before it waits for a key)
         call    mp_frames
         call    mp_scan                 ; a = the key (0 for none)
@@ -1342,7 +1342,7 @@ _plat_idle:
         ld      de,$3000                ; (a bound, a few frames' worth of looks: a machine whose sync bit does not change is not waited for for ever)
 mp_id:  push    bc
         push    de
-        call    mp_snd
+        call    mp_poll
         pop     de
         pop     bc
         call    mp_frames               ; the wait: until a frame has begun
@@ -1370,7 +1370,7 @@ _plat_exit:
 ; one on in each cell, a byte of a line a cell (8 bytes) on.  base and view are not used.
         PUBLIC  _plat_put_minirow
 _plat_put_minirow:
-        call    mp_snd
+        call    mp_poll
         ld      hl,6
         add     hl,sp
         ld      e,(hl)

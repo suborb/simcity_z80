@@ -49,7 +49,33 @@ _mp_icons:
 
         SECTION code_user
 
-        IFDEF   TARGET_X1TURBOZ
+        IFNDEF  TARGET_X1TURBOZ
+; The placer routines for z88dk's tile engine are target/common/tile_glue.inc's.
+        IFDEF   FINE_ZONE_LEVELS
+        defc    PICS = 471
+        ELSE
+        defc    PICS = 345
+        ENDIF
+        defc    TG_BYTES = 24
+        defc    TG_MASK = $FF
+        defc    TG_EXPAND = 0
+        defc    TG_ICONS = 0
+        defc    TG_POLL = 1
+        EXTERN  __x1_tile_backend, __x1_tile_draw, __x1_tile_draw_art
+        defc    TG_BACKEND = __x1_tile_backend
+        defc    TG_DRAW = __x1_tile_draw
+        defc    TG_DRAW_ART = __x1_tile_draw_art
+        INCLUDE "target/common/tile_glue.inc"
+
+; Keep the sound's ticks going (the target does not look at the keys while it
+; draws).
+mp_poll:
+        IFDEF   HAVE_SOUND
+        jp      ay_poll
+        ELSE
+        ret
+        ENDIF
+        ELSE
 ; The cell's 24 bytes from de (blue, red, green: eight lines each) to the screen cell mp_scr.  Uses all but IX.
 mp_draw:
         ld      hl,(mp_scr)
@@ -107,56 +133,6 @@ mp_zero8:
         ret
         ENDIF
 
-        ELSE
-; z88dk's tile engine (include/tile.h) draws the map's pictures: its 16 bit front end keeps the shadow of what each cell of the map shows (mp_cache, a word a cell:
-; the picture's number, with bit 15 for the cursor's, or $FFFF), and its X1 backend (libsrc/target/x1/tile/) draws a cell that has changed from the pictures in mp_tiles
-; (tile_art_table: 24 bytes each, blue, red and green planes of eight lines).  What is made up as it is drawn (the cursor, the icons, text in colours) is a tile of 24 bytes
-; in mp_cellbuf, which tile_draw_art draws (and forgets in the shadow), or a glyph the backend makes up.
-        EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
-        EXTERN  __x1_tile_draw, __x1_tile_draw_art
-        EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __x1_tile_backend
-        IFDEF   FINE_ZONE_LEVELS
-        defc    PICS = 471
-        ELSE
-        defc    PICS = 345
-        ENDIF
-
-; a = row, b = col, de = 24 bytes (blue, red, green: eight lines each) drawn in the cell.  Uses all but IX.
-mp_draw:
-        ld      c,b
-        sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
-        ld      b,a
-        ex      de,hl
-        call    asm_tile16_draw_art
-mp_snd:
-        IFDEF   HAVE_SOUND
-        jp      ay_poll                 ; (the sound's ticks go on while the screen is drawn)
-        ELSE
-        ret
-        ENDIF
-
-; The engine's draw: de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
-mp_tile_draw:
-        bit     7,d
-        jp      z,__x1_tile_draw
-        res     7,d
-        ld      h,d
-        ld      l,e
-        add     hl,hl
-        add     hl,hl
-        add     hl,hl                   ; 8 * n
-        ld      d,h
-        ld      e,l
-        add     hl,hl
-        add     hl,de                   ; 24 * n
-        ld      de,mp_tiles
-        add     hl,de
-        ex      de,hl
-        push    bc
-        call    mp_cpl
-        pop     bc
-        ld      hl,mp_cellbuf
-        jp      __x1_tile_draw_art      ; (not tile_draw_art: the shadow says what it shows)
         ENDIF
 
 ; a = row, b = col: hl and mp_scr = the cell's offset, row * 40 + col.  Uses a, hl.
@@ -185,10 +161,11 @@ mp_scraddr:
 ; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
 ; A map picture: art is _view_tile_art + 8 * n, drawn from mp_tiles (24 bytes a picture).  The attribute is not used; `inverse` draws the
 ; complement (the cursor).
+        IFDEF   TARGET_X1TURBOZ
         IFNDEF  TARGET_X1TURBOZ
         PUBLIC  _plat_put_tile
 _plat_put_tile:
-        call    mp_snd
+        call    mp_poll
         ld      hl,2
         add     hl,sp
         ld      a,(hl)                  ; inverse (0 or 1)
@@ -452,7 +429,9 @@ mp_cell_nc:
         ld      c,b                     ; col
         ld      b,e                     ; row
         call    asm_tile_glyph
-        jp      mp_snd
+        jp      mp_poll
+        ENDIF
+
         ENDIF
 
 ; void plat_text_attr(uint8_t col, uint8_t row, uint8_t n, uint8_t attr) __smallc
@@ -568,6 +547,7 @@ mp_or8:
         ENDR
         ret
 
+        IFDEF   TARGET_X1TURBOZ
 ; c = the attribute with ink and paper swapped.  Uses a, b.
 mp_swap:
         ld      a,c
@@ -584,6 +564,8 @@ mp_swap:
         or      b
         ld      c,a
         ret
+
+        ENDIF
 
 ; void plat_put_bitmap(uint8_t col, uint8_t row, const uint8_t *art) __smallc
 ; The 8 bytes of art, white on black.
@@ -713,26 +695,7 @@ mp_crtc_lp:
         inc     a
         ld      (mp_up),a
         IFNDEF  TARGET_X1TURBOZ
-        ld      hl,mp_cache             ; the tile engine, as tile16_init sets it: the map's rows
-        ld      (__tile16_shadow),hl
-        ld      a,40
-        ld      (__tile16_cols),a
-        ld      a,MAP_ROWS
-        ld      (__tile16_rows),a
-        xor     a
-        ld      (__tile_ox),a
-        ld      a,MAP_ROW
-        ld      (__tile_oy),a
-        ld      a,1
-        ld      (__tile_wide),a
-        ld      hl,__x1_tile_backend
-        call    asm_tile_backend_install
-        ld      hl,mp_tile_draw         ; the draw is ours, which calls the library's
-        ld      (__tile_vec + 1),hl
-        ld      hl,mp_tiles             ; tile_art_table(mp_tiles, 0, PICS): the pictures
-        ld      de,0
-        ld      bc,PICS
-        call    __tile_vec + 3
+        call    mp_tile_init
         ENDIF
         IFDEF   HAVE_SOUND
         call    snd_init
@@ -770,8 +733,13 @@ mp_clear_lp:
         jr      nz,mp_clear_lp
         inc     b
         jr      nz,mp_clear_lp
+        IFNDEF  TARGET_X1TURBOZ
+        jp      _plat_map_forget
+        ELSE
         ; fall into plat_map_forget
+        ENDIF
 
+        IFDEF   TARGET_X1TURBOZ
 ; void plat_map_forget(void): no cell of the map shows what the cache says (text was drawn over it)
         PUBLIC  _plat_map_forget
 _plat_map_forget:
@@ -781,6 +749,8 @@ _plat_map_forget:
         ld      (hl),$FF
         ldir
         ret
+
+        ENDIF
 
 ; 2048 bytes of a to the I/O addresses from bc on
 mp_fill_text:
