@@ -9,6 +9,7 @@
 #define NO_QUIT                         /* the menu has no QUIT */
 
 #define HAVE_TILES
+#define HAVE_TILE_SHADOW    /* the map's cells are the tile engine's (plat_map_forget) */
 #define HAVE_BITMAP
 #define HAVE_POPUP_MENU     /* shared box + message selector over the bitmap */
 /* the box's frame in the placer's line pieces: 1 and 2 the top corners, 3 and 4
