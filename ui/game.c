@@ -1903,6 +1903,7 @@ static void handle_key(uint8_t k)
 #else
 #ifdef HAVE_FILES
             if (k == MENU_SAVE || k == MENU_LOAD) {
+                plat_map_forget();          /* (the menu's text is over the map) */
                 last_cx = 255;              /* the dialogue is a box too: show the map, not the menu's box, around it */
                 draw_view(1, 0);
             }
