@@ -66,18 +66,19 @@ _mp_icons:
 ; z88dk's tile engine (include/tile.h) draws the cells of the map and everything else that is a picture: its 16 bit front end keeps the
 ; shadow of what each cell of the map shows (mp_cache, a word a cell: the picture's number, with bit 15 for the cursor's, or $FFFF), and its Multi 8 backend (the
 ; library's, which draws from the baked mp_tiles through the planes) draws a cell that has changed.  A picture's id is its number (the
-; art is 8 * n from the engine's table).  The rest (the icons, text, bitmaps, sprites over a tile) is made up in mp_cellbuf, 24
-; bytes like the others, and drawn with tile_draw_art, which draws it now and forgets the cell in the shadow.
+; art is 8 * n from the engine's table).  The icons, text and bitmaps are the library's glyph slot (tile_glyph: 1bpp art
+; and an attribute, drawn now with the cell forgotten in the shadow: mp_glyph); a sprite over a tile is made up in mp_cellbuf, 24
+; bytes like the others, and drawn with tile_draw_art, which does the same.
 ;
 ; The routines that make a cell have the same names and registers in plat_pasopia7.asm and plat_pc88.asm:
 ;   mp_cellbuf          the cell being made: three planes (blue, red, green) of 8 bytes
-;   mp_compose          de = 8 bytes of 1bpp art, c = attribute (ink bits 0-2, paper 3-5): the cell in mp_cellbuf
 ;   mp_fetch            hl = a picture's number: its three planes in mp_cellbuf
 ;   mp_load             hl = 24 bytes: mp_cellbuf gets them
 ;   mp_cpl              mp_cellbuf = its complement
 ;   mp_orsprite         hl = 8 bytes of sprite art: or'ed into each plane of mp_cellbuf
 ;   mp_draw             a = row, b = col: mp_cellbuf drawn in the cell
-;   mp_cell             a = row, b = col, c = attribute, de = art: composed and drawn
+;   mp_glyph            hl = 8 bytes of 1bpp art, b = row, c = col, a = attribute: drawn in the cell (the library's glyph slot; plat_pasopia7.asm and plat_pc88.asm
+;                       still compose it, as mp_compose / mp_cell)
 ;   mp_entry            a = row, b = col: hl = the shadow's entry; carry if it is not in the map
 ;   mp_tile_draw        the tile engine's draw slot: de = id (bit 15: the complement), c = x, b = y
         IFDEF   HAVE_SOUND
@@ -279,63 +280,18 @@ _mp_tile1:
         inc     hl
         inc     hl
         ld      b,(hl)                  ; col
+        ex      de,hl                   ; hl = the art
+        ld      e,a
+        ld      a,c                     ; a = attr
+        ld      c,b                     ; c = col
+        ld      b,e                     ; row
+        jr      mp_glyph
 
-; The 8 bytes of art at de in the attribute c (ink in bits 0-2, paper in 3-5), drawn in the cell a = row, b = col
-mp_cell:
-        push    af
-        push    bc
-        call    mp_compose
-        pop     bc
-        pop     af
-        jp      mp_draw
-
-; The 8 bytes at de as three planes (the attribute c) in mp_cellbuf.  A plane is its art with ink or paper or both or
-; neither set there: ((art xor x) and m) or o, with x = paper and not ink, m = ink xor paper, o = both.
-mp_compose:
-        push    ix                      ; (the C code's frame pointer: kept)
-        ld      ix,mp_cx
-        ld      hl,mp_cellbuf
-        ld      b,3
-mp_cm_pl:
-        push    bc
-        push    de
-        ld      a,c
-        and     1
-        neg
-        ld      b,a                     ; the ink: all ones if it is set in this plane
-        ld      a,c
-        rrca
-        rrca
-        rrca
-        and     1
-        neg
-        ld      c,a                     ; the paper
-        ld      a,b
-        cpl
-        and     c
-        ld      (ix+0),a
-        ld      a,b
-        xor     c
-        ld      (ix+1),a
-        ld      a,b
-        and     c
-        ld      (ix+2),a
-        ld      b,8
-mp_cm_r:
-        ld      a,(de)
-        inc     de
-        xor     (ix+0)
-        and     (ix+1)
-        or      (ix+2)
-        ld      (hl),a
-        inc     hl
-        djnz    mp_cm_r
-        pop     de
-        pop     bc
-        srl     c                       ; the next plane's ink and paper
-        djnz    mp_cm_pl
-        pop     ix
-        ret
+; hl = 8 bytes of 1bpp art, b = row, c = col, a = the attribute (ink in bits 0-2, paper in 3-5): the library's glyph draw
+; (the screen's cells: the glyph does not touch the engine's shadow of the map: a popup that closes has plat_map_forget called)
+mp_glyph:
+        EXTERN  asm_tile_glyph
+        jp      asm_tile_glyph
 
 ; hl = the shadow's entry for cell a = row, b = column; carry if it is not in the map.  Keeps a, b, c, de.
 mp_entry:
@@ -487,13 +443,13 @@ ta_nc:
         djnz    ta_rd
         ld      a,MEM_IDLE
         out     (PORT_MEM),a
-        ld      a,(mp_ta + 3)
-        ld      c,a
         ld      a,(mp_ta + 2)
-        ld      b,a
+        ld      c,a
         ld      a,(mp_ta + 1)
-        ld      de,mp_art8
-        call    mp_cell
+        ld      b,a
+        ld      hl,mp_art8
+        ld      a,(mp_ta + 3)
+        call    mp_glyph
         ld      hl,mp_ta + 2
         inc     (hl)
         ld      hl,mp_ta
@@ -586,12 +542,13 @@ _plat_put_bitmap:
         inc     hl
         ld      d,(hl)                  ; de = art
         inc     hl
-        ld      a,(hl)                  ; row
+        ld      b,(hl)                  ; row
         inc     hl
         inc     hl
-        ld      b,(hl)                  ; col
-        ld      c,TEXT_ATTR
-        jp      mp_cell
+        ld      c,(hl)                  ; col
+        ex      de,hl
+        ld      a,TEXT_ATTR
+        jp      mp_glyph
 
 ; void plat_put(uint8_t col, uint8_t row, uint8_t ch) __smallc
 ; The character's 8x8 glyph from the console's font, white on black.
@@ -608,6 +565,11 @@ _plat_put:
         ld      b,(hl)                  ; col
         ; a = ch, b = col, c = row
 mp_char:
+        ld      e,a
+        ld      a,c
+        ld      c,b                     ; c = col
+        ld      b,a                     ; b = row
+        ld      a,e
         cp      32
         jr      nc,mp_ch_font
         ld      l,a                     ; a line piece for the boxes' frames: codes 1 to 6
@@ -617,22 +579,18 @@ mp_char:
         add     hl,hl
         ld      de,mp_box - 8
         add     hl,de
-        ex      de,hl
-        ld      a,c
-        ld      c,TEXT_ATTR
-        jp      mp_cell
+        ld      a,TEXT_ATTR
+        jp      mp_glyph
 mp_ch_font:
         ld      l,a
         ld      h,0
         add     hl,hl
         add     hl,hl
         add     hl,hl                   ; ch * 8
-        ld      de,_font_8x8_bbc_system - 32 * 8
+        ld      de,(__tile_glyphs)      ; (tile_glyph_font, set by plat_init)
         add     hl,de
-        ex      de,hl                   ; de = its glyph
-        ld      a,c                     ; row
-        ld      c,TEXT_ATTR
-        jp      mp_cell
+        ld      a,TEXT_ATTR
+        jp      mp_glyph
 
 ; void plat_puts(uint8_t col, uint8_t row, const char *s) __smallc
 ; Not past the right edge (column 39): it would wrap.
@@ -671,11 +629,14 @@ mp_puts_next:
         PUBLIC  _plat_init
 _plat_init:
         di
+        EXTERN  __tile_glyphs, asm_tile_glyph_font
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, __vram_in
         EXTERN  asm_tile_backend_install, __multi8_tile_backend, __multi8_tile_dbl_init
         ld      a,MEM_ALL               ; the planes paged in, as the library's mode 2 sets it (it is the console's variable, which we do not use)
         ld      (__vram_in),a
         call    __multi8_tile_dbl_init  ; the doubling table (at DBL: -pragma-export:__tile_double_table in the Makefile)
+        ld      hl,_font_8x8_bbc_system - 32 * 8
+        call    asm_tile_glyph_font     ; tile_glyph_font: the console's font, from character 32
         ld      hl,mp_cache             ; the engine's state, as tile16_init sets it (that would select the console's backend as well):
         ld      (__tile16_shadow),hl    ; the map's rows
         ld      a,40
@@ -733,6 +694,7 @@ _plat_init:
         PUBLIC  _plat_text_clear
 _plat_text_clear:
 _plat_clear:
+        call    _plat_map_forget
         ld      a,MEM_ALL
         out     (PORT_MEM),a
         ld      hl,SCREEN
@@ -742,7 +704,12 @@ _plat_clear:
         ldir
         ld      a,MEM_IDLE
         out     (PORT_MEM),a
-        ld      hl,mp_cache             ; and no cell shows what the shadow says
+        ret
+
+; void plat_map_forget(void): no cell of the map shows what the shadow says
+        PUBLIC  _plat_map_forget
+_plat_map_forget:
+        ld      hl,mp_cache
         ld      de,mp_cache + 1
         ld      bc,40 * MAP_ROWS * 2 - 1
         ld      (hl),$FF
@@ -978,7 +945,6 @@ mp_box:
 mp_ta:   defs   4                       ; plat_text_attr: the count, the row, the column and the attribute
 mp_cellbuf: defs   24                      ; a cell made up as it is drawn (the cursor, the icons, text, a sprite over a tile): three planes
 mp_art8: defs   8                       ; the art read back by plat_text_attr
-mp_cx:   defs   3                       ; mp_compose's masks
 mp_last: defw   0                       ; the cell mp_cellbuf was last drawn in (c = col, b = row)
 mp_ov:   defw   0                       ; plat_put_overlay's cell and art
 mp_ov_art: defw 0

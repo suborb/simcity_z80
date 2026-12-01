@@ -28,7 +28,7 @@ LUA_MODEL = 'multi8.lua'
 _T = os.path.join(Z88DK, 'libsrc', 'classic', 'tile')
 _M = os.path.join(Z88DK, 'libsrc', 'target', 'multi8', 'tile')
 TILE_LIB = [os.path.join(_T, f) for f in ('tile16_put_callee.asm', 'tile_backend_install.asm', 'tile_vars.asm', 'nat_art_table.asm',
-                                          'nat_define.asm', 'nat_flush.asm', 'nat_forget.asm', 'tile_draw_art_callee.asm', 'tile_draw_art_none.asm')] + \
+                                          'nat_define.asm', 'nat_flush.asm', 'nat_forget.asm', 'tile_draw_art_callee.asm', 'tile_draw_art_none.asm', 'tile_glyph_callee.asm', 'tile_glyph_font_callee.asm', 'tile_glyph_none.asm', 'tile_compose_planar3.asm')] + \
            [os.path.join(_M, f) for f in ('multi8_tile_draw.asm', 'multi8_tile_backend.asm')] + \
            [os.path.join(ROOT, 'test/multi8/tile_stubs.asm')]
 ROWS, COLS = 25, 40
@@ -40,7 +40,7 @@ HARNESS = '''        SECTION code_user
         org     $0100
         PUBLIC  _font_8x8_bbc_system, __port29_copy, _view_tile_art
         defc    _view_tile_art = art            ; picture n is at 8 * n from it (the placer only subtracts); the same address as the 1 bit art
-        EXTERN  mp_tiles, _mp_planar, _plat_text_attr, _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init
+        EXTERN  mp_tiles, _mp_planar, _plat_text_attr, _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init, _plat_map_forget
 start:  ld      sp,$7000
         call    _plat_init
         ld      ix,cases
@@ -238,8 +238,9 @@ tail:   ld      hl,4
         ld      sp,hl
         ld      ix,cases2
         call    tiles
+        call    _plat_map_forget         ; (text does not touch the engine's shadow: the game calls this when a popup closes)
         ld      ix,bcases2
-        call    btiles                   ; some tiles again: over text and a bitmap (drawn again), and one that is still there (skipped)
+        call    btiles                   ; some tiles again: over text and a bitmap (drawn again)
 textdone:
         call    _plat_clear             ; the screen is cleared ...
         ld      hl,2
