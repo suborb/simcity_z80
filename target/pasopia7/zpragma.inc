@@ -4,4 +4,6 @@
 // the game draws everything itself, so none of z88dk's console is wanted
 #pragma redirect fputc_cons = l_ret
 #pragma redirect fputc_cons_generic = l_ret
+// the art is loaded into the video RAM by the program and registered (tile_art_table): tile_define is never called
+#pragma redirect __pasopia7_tile_define = l_ret
 #pragma output CRT_TRIM_BSS = 1

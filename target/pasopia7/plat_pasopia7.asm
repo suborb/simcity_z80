@@ -447,73 +447,32 @@ mp_noshadow:
         ret
 
 ; Other drawing in a cell: the cache no longer applies.  a = row, b = col, c = attribute, de = 8 bytes of art.
+        PUBLIC  _plat_map_forget
+_plat_map_forget:                       ; void plat_map_forget(void): no cell of the map shows what the cache says
+        ld      hl,mp_cache
+        ld      de,mp_cache + 1
+        ld      bc,COLS * MAP_ROWS * 2 - 1
+        ld      (hl),$FF
+        ldir
+        ret
+
 mp_cell:
         call    mp_forget
-mp_cell_nc:
-        push    af
-        push    bc
-        call    mp_compose
-        pop     bc
-        pop     af
-        jp      mp_draw
+mp_cell_nc:                             ; the library's glyph slot (the screen's cells; the caller has forgotten the cell)
+        EXTERN  asm_tile_glyph, asm_tile_compose_planar3
+        ex      de,hl                   ; hl = the art
+        ld      e,a                     ; row
+        ld      a,c                     ; the attribute
+        ld      c,b                     ; col
+        ld      b,e                     ; row
+        jp      asm_tile_glyph
 
-; The 8 bytes of art at de in the colours of the attribute c as the cell mp_cellbuf: for each plane a row of the glyph g is (g AND A) XOR B,
-; A = a mask of ink xor paper and B = one of paper.
+; The 8 bytes of art at de in the colours of the attribute c as the cell mp_cellbuf (the library's planar compose).
 mp_compose:
-        ld      (mp_src),de
-        ld      d,c
-        ld      hl,mp_cellbuf
-        ; blue: ink bit 0, paper bit 3
-        ld      b,0
-        bit     3,d
-        jr      z,mp_b1
-        dec     b
-mp_b1:  ld      c,b
-        bit     0,d
-        jr      z,mp_b2
+        ex      de,hl
         ld      a,c
-        cpl
-        ld      c,a
-mp_b2:  call    mp_pl8
-        ; red: ink bit 1, paper bit 4
-        ld      b,0
-        bit     4,d
-        jr      z,mp_r1
-        dec     b
-mp_r1:  ld      c,b
-        bit     1,d
-        jr      z,mp_r2
-        ld      a,c
-        cpl
-        ld      c,a
-mp_r2:  call    mp_pl8
-        ; green: ink bit 2, paper bit 5
-        ld      b,0
-        bit     5,d
-        jr      z,mp_g1
-        dec     b
-mp_g1:  ld      c,b
-        bit     2,d
-        jr      z,mp_g2
-        ld      a,c
-        cpl
-        ld      c,a
-mp_g2:                                  ; fall into mp_pl8
-
-; 8 bytes of a plane at hl from the glyph at mp_src: (g AND c) XOR b; hl goes on.  Keeps b, c, d.
-mp_pl8:
-        push    de
-        ld      de,(mp_src)
-        REPT    8
-        ld      a,(de)
-        inc     de
-        and     c
-        xor     b
-        ld      (hl),a
-        inc     hl
-        ENDR
-        pop     de
-        ret
+        ld      de,mp_cellbuf
+        jp      asm_tile_compose_planar3
 
 ; c = the attribute with ink and paper swapped.  Uses a, b.
 mp_swap:
@@ -944,9 +903,7 @@ mp_ch_set:
         or      a
         ret     z
 mp_ch_do:
-        ld      a,c                     ; the cell shows something else: forget what the cache or the icons knew of it
-        call    mp_forget
-        ld      a,c
+        ld      a,c                     ; (the map is forgotten by plat_map_forget, not a cell at a time)
         call    mp_shptr
         ld      a,(mp_ch)
         or      $80
