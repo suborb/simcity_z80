@@ -47,9 +47,13 @@ mm_tab:
 ; The placer routines for z88dk's tile engine are target/common/tile_glue.inc's.
         defc    TG_BYTES = 32
         defc    TG_MASK = $77
-        defc    TG_EXPAND = 1
+        defc    TG_PLANES = 1
         defc    TG_ICONS = 1
         defc    TG_POLL = 0
+        defc    TG_PRE = 0
+        defc    TG_POST = 0
+        defc    TG_LAST = 0
+        defc    TG_FORGET = 1
         EXTERN  __smc777_tile_backend, __smc777_tile_draw, __smc777_tile_draw_art
         defc    TG_BACKEND = __smc777_tile_backend
         defc    TG_DRAW = __smc777_tile_draw

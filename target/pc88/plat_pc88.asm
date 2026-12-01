@@ -99,145 +99,29 @@ mp_alu_end:
         EXTERN  __pc88_tile_draw_x2, __pc88_tile_draw_art_x2
         defc    MP_NTILES = (mp_tiles_end - mp_tiles) / 24      ; the pictures
 
-; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
-; A map picture: art is _view_tile_art + 8 * n, drawn from mp_tiles (24 bytes: a plane of eight rows after another).  The
-; attribute is not used; `inverse` draws the complement (the cursor).
-        PUBLIC  _plat_put_tile
-_plat_put_tile:
-        ld      hl,2
-        add     hl,sp
-        ld      a,(hl)                  ; inverse
-        inc     hl
-        inc     hl
-        inc     hl
-        inc     hl                      ; (past the attribute)
-        ld      e,(hl)
-        inc     hl
-        ld      d,(hl)                  ; de = art
-        inc     hl
-        ld      b,(hl)                  ; row
-        inc     hl
-        inc     hl
-        ld      c,(hl)                  ; col
-        push    af
-        ex      de,hl
-        ld      de,_view_tile_art
-        or      a
-        sbc     hl,de                   ; 8 * n
-        srl     h
-        rr      l
-        srl     h
-        rr      l
-        srl     h
-        rr      l                       ; n
-        pop     af
-        or      a
-        ld      d,h
-        ld      e,l
-        jr      z,mp_t_id
-        set     7,d                     ; the cursor: the same picture complemented, which is another id
-mp_t_id:
-        ld      a,b
-        sub     MAP_ROW                 ; (the engine adds its origin back)
-        jp      c,mp_tile_draw          ; not in the map's rows (the engine does not clip): drawn as it is
-        cp      MAP_ROWS
-        jp      nc,mp_tile_draw
-        ld      b,a
-        jp      asm_tile16_put          ; de = id, c = x, b = y
+; The placer routines for z88dk's tile engine are target/common/tile_glue.inc's.
+        defc    PICS = MP_NTILES
+        defc    TG_BYTES = 24
+        defc    TG_MASK = $FF
+        defc    TG_PLANES = 2
+        defc    TG_ICONS = 0
+        defc    TG_POLL = 1
+        defc    TG_PRE = 0
+        defc    TG_POST = 1
+        defc    TG_LAST = 0
+        defc    TG_FORGET = 1
+        EXTERN  __pc88_tile_backend_x2, __pc88_tile_draw_x2, __pc88_tile_draw_art_x2
+        defc    TG_BACKEND = __pc88_tile_backend_x2
+        defc    TG_DRAW = __pc88_tile_draw_x2
+        defc    TG_DRAW_ART = __pc88_tile_draw_art_x2
+        INCLUDE "target/common/tile_glue.inc"
 
-; The engine's draws, in front of the library's: the keyboard is looked at after each cell
-mp_tile_draw:                           ; de = id (bit 15: the picture complemented, the cursor), c = x, b = y: the screen's
-        bit     7,d
-        jr      nz,mp_td_inv
-        call    __pc88_tile_draw_x2
-        jp      mp_poll
-mp_td_inv:
-        res     7,d
-        ld      h,d
-        ld      l,e
-        push    bc
-        call    mp_fetch
-        call    mp_cpl
-        pop     bc
-        ld      hl,mp_cellbuf
-        call    __pc88_tile_draw_art_x2 ; (not tile_draw_art: the shadow says what it shows)
-        jp      mp_poll
-mp_art_draw:
-        call    __pc88_tile_draw_art_x2
-        jp      mp_poll
 
-; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t inverse) __smallc
-; A cell from 24 bytes: a plane (blue, red, green) of eight rows after another, as plat_put_tile draws the map's pictures
-; (the complement if `inverse`).  Not cached: the icons are not in the map.
-        PUBLIC  _mp_planar
-_mp_planar:
-        ld      hl,2
-        add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
-        inc     hl
-        inc     hl
-        ld      e,(hl)
-        inc     hl
-        ld      d,(hl)                  ; de = the planes
-        inc     hl
-        ld      a,(hl)                  ; row
-        inc     hl
-        inc     hl
-        ld      b,(hl)                  ; col
-        push    af
-        push    bc
-        ex      de,hl
-        call    mp_load
-        pop     bc
-        pop     af
-        bit     0,c
-        jr      z,mp_pl_draw
-        push    af
-        push    bc
-        call    mp_cpl
-        pop     bc
-        pop     af
-mp_pl_draw:
-        jp      mp_draw
 
-; hl = picture n: its three planes in mp_cellbuf.  Uses all but IX.
-mp_fetch:
-        ld      d,h
-        ld      e,l
-        add     hl,hl
-        add     hl,de                   ; 3 n
-        add     hl,hl
-        add     hl,hl
-        add     hl,hl                   ; 24 n
-        ld      de,mp_tiles
-        add     hl,de
 
-; hl = 24 bytes: mp_cellbuf gets them.  Uses all but IX.
-mp_load:
-        ld      de,mp_cellbuf
-        ld      bc,24
-        ldir
-        ret
 
-; mp_cellbuf = its complement
-mp_cpl:
-        ld      hl,mp_cellbuf
-        ld      b,24
-mp_cpl_lp:
-        ld      a,(hl)
-        cpl
-        ld      (hl),a
-        inc     hl
-        djnz    mp_cpl_lp
-        ret
 
-; a = row, b = col: mp_cellbuf drawn in the cell, now (and its shadow forgotten, as the map's rows are the engine's)
-mp_draw:
-        ld      c,b
-        sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
-        ld      b,a
-        ld      hl,mp_cellbuf
-        jp      asm_tile16_draw_art
+
 
 ; Page in plane a.  Uses a, c.
 mp_plane:
@@ -246,88 +130,9 @@ mp_plane:
         out     (c),a
         ret
 
-; void mp_tile1(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
-; 8 bytes of art in the colours of attr (swapped if `inverse`): the icons.
-        PUBLIC  _mp_tile1
-_mp_tile1:
-        ld      hl,2
-        add     hl,sp
-        ld      a,(hl)
-        inc     hl
-        inc     hl
-        ld      c,(hl)
-        or      a
-        call    nz,mp_swap
-        ld      a,c
-        and     $3F                     ; the colours
-        ld      c,a
-        inc     hl
-        inc     hl
-        ld      e,(hl)
-        inc     hl
-        ld      d,(hl)
-        inc     hl
-        ld      a,(hl)
-        inc     hl
-        inc     hl
-        ld      b,(hl)
-        call    mp_forget
-        jr      mp_cell_nc
 
-; hl = the cache entry of cell a = row, b = column; carry if the cell is not in the map.  Keeps a, b, c, de.
-mp_entry:
-        push    af
-        push    de
-        sub     MAP_ROW
-        jr      c,mp_outside
-        cp      MAP_ROWS
-        jr      nc,mp_outside
-        ld      l,a
-        ld      h,0
-        add     hl,hl
-        add     hl,hl
-        add     hl,hl                   ; row * 8
-        ld      d,h
-        ld      e,l
-        add     hl,hl
-        add     hl,hl                   ; row * 32
-        add     hl,de                   ; row * 40
-        ld      e,b
-        ld      d,0
-        add     hl,de
-        add     hl,hl                   ; * 2
-        ld      de,mp_cache
-        add     hl,de
-        pop     de
-        pop     af
-        or      a
-        ret
-mp_outside:
-        pop     de
-        pop     af
-        scf
-        ret
 
-; The cell shows something the cache does not know: forget it.  Keeps a, b, c, de.
-mp_forget:
-        call    mp_entry
-        ret     c
-        ld      (hl),$FF
-        inc     hl
-        ld      (hl),$FF
-        ret
 
-; Other drawing in a cell, by the library's glyph slot (the screen's cells: the engine's shadow is not touched): a = row, b = col, c = attribute, de = 8 bytes of art
-mp_cell:
-mp_cell_nc:
-        EXTERN  asm_tile_glyph
-        ex      de,hl                   ; hl = the art
-        ld      e,a                     ; row
-        ld      a,c                     ; the attribute
-        ld      c,b                     ; col
-        ld      b,e
-        call    asm_tile_glyph
-        jp      mp_poll
 
 ; Every 16th call scans the keyboard (a scan costs 11 port reads).  Uses a, and bc, de, hl when it scans.
 mp_poll:
@@ -595,22 +400,6 @@ mp_or:
         ENDR
         ret
 
-; c = the attribute with ink and paper swapped.  Uses a, b.
-mp_swap:
-        ld      a,c
-        and     7
-        add     a,a
-        add     a,a
-        add     a,a
-        ld      b,a                     ; the ink, as paper
-        ld      a,c
-        rrca
-        rrca
-        rrca
-        and     7                       ; the paper, as ink
-        or      b
-        ld      c,a
-        ret
 
 ; void plat_put_bitmap(uint8_t col, uint8_t row, const uint8_t *art) __smallc
 ; The 8 bytes of art, white on black.
@@ -731,28 +520,7 @@ mp_ram:
         ld      (hl),0
         ldir
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __pc88_tile_backend_x2
-        ld      hl,mp_cache             ; the tile engine, as tile16_init sets it (that would select the console's backend as well): the map's rows
-        ld      (__tile16_shadow),hl
-        ld      a,40
-        ld      (__tile16_cols),a
-        ld      a,MAP_ROWS
-        ld      (__tile16_rows),a
-        xor     a
-        ld      (__tile_ox),a
-        ld      a,MAP_ROW
-        ld      (__tile_oy),a
-        ld      a,1
-        ld      (__tile_wide),a
-        ld      hl,__pc88_tile_backend_x2
-        call    asm_tile_backend_install
-        ld      hl,mp_tile_draw         ; the draws are ours, which call the library's
-        ld      (__tile_vec + 1),hl
-        ld      hl,mp_art_draw
-        ld      (__tile_vec + 22),hl
-        ld      hl,mp_tiles             ; tile_art_table(mp_tiles, 0, pictures)
-        ld      de,0
-        ld      bc,MP_NTILES
-        call    __tile_vec + 3
+        call    mp_tile_init
 mp_up_done:
         EXTERN  __pc88_tile_dbl_init
         call    __pc88_tile_dbl_init    ; the doubling table (at DBL: -pragma-export:__tile_double_table in the Makefile)
@@ -813,8 +581,6 @@ mp_clear_pl:
         jr      nz,mp_clear_pl
         xor     a
         out     (PLANE_OFF),a
-        PUBLIC  _plat_map_forget
-_plat_map_forget:                       ; void plat_map_forget(void)
 mp_clear_cache:
         ld      hl,mp_cache             ; and no cell shows what the cache says
         ld      de,mp_cache + 1

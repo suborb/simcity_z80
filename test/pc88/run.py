@@ -35,7 +35,7 @@ HARNESS = '''        SECTION code_user
         org     $0100
         PUBLIC  _font_8x8_bbc_system, _pc88_v2mode, _view_tile_art, _mm_row
         defc    _view_tile_art = art            ; picture n is at 8 * n from it (the placer only subtracts); the same address as the 1 bit art
-        EXTERN  mp_tiles, _mp_planar, _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init
+        EXTERN  mp_tiles, _mp_planar, _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init, _plat_map_forget
 start:  ld      sp,$7000
         call    _plat_init
         ld      ix,cases
@@ -181,7 +181,8 @@ textcalled:
         ld      de,5
         add     ix,de
         jr      nexttext
-tail:   ld      ix,cases2
+tail:   call    _plat_map_forget        ; (a popup has closed: the map's cells are not as the shadow says)
+        ld      ix,cases2
         call    tiles
         ld      ix,bcases2
         call    btiles                   ; some tiles again: over text and a bitmap (drawn again), and one that is still there (skipped)

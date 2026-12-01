@@ -13,12 +13,19 @@
 ;   TG_BYTES           the bytes of a cell: 24 (three planes of eight lines) or
 ;                      32 (eight lines of four bytes)
 ;   TG_MASK            what complements a byte of a cell ($FF; $77 for nibbles)
-;   TG_EXPAND          1 if mp_expand makes a cell of 24 bytes of planes
+;   TG_PLANES          how mp_planar gets a cell from 24 bytes of planes: 0 they
+;                      are drawn where they are, 1 mp_expand makes the cell (in
+;                      mp_cellbuf2), 2 they are copied to mp_cellbuf first (the
+;                      art must not be in the video window: Multi 8, PC-88)
 ;   TG_ICONS           1 if the icons are cached (mp_istate, 14 bytes)
-;   TG_POLL            1 if mp_poll is called after a draw (the sound, the keys)
+;   TG_POLL            1 if mp_poll is called after a cell is made up and drawn
+;   TG_PRE             1 if it is called when a map picture is put, too
+;   TG_POST            1 if it is called after the engine's draws as well
+;   TG_LAST            1 to note the cell mp_draw is of in mp_last (a word)
+;   TG_FORGET          1 if the target has mp_forget
 ;   TG_BACKEND         the backend's table of jps, TG_DRAW and TG_DRAW_ART its
 ;                      slots
-; and provides mp_poll if TG_POLL (keeps the sound going: the keys too, if the
+; and provides mp_poll if any of the three polls is on (keeps the sound going: the keys too, if the
 ; target looks at them while it draws), mp_tiles and mp_cache, and mp_cellbuf
 ; (TG_BYTES bytes; with TG_EXPAND also mp_cellbuf2).
         EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
@@ -50,9 +57,17 @@ mp_tile_init:
         jp      __tile_vec + 3
 
 ; a = row, b = col, de = a cell (TG_BYTES bytes) drawn in that cell of the
-; screen.  Uses all but IX.
+; screen.  Uses all but IX.  (mp_draw_buf: the cell is mp_cellbuf.)
+        IF      TG_PLANES == 2
+mp_draw_buf:
+        ld      de,mp_cellbuf
+        ENDIF
 mp_draw:
         ld      c,b
+        IF      TG_LAST
+        ld      b,a
+        ld      (mp_last),bc            ; (the cell mp_cellbuf is of, if it is)
+        ENDIF
         sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
         ld      b,a
         ex      de,hl
@@ -67,7 +82,14 @@ mp_draw:
 ; c = x, b = y: the screen's
 mp_tile_draw:
         bit     7,d
+        IF      TG_POST
+        jr      nz,mp_td_inv
+        call    TG_DRAW
+        jp      mp_poll
+mp_td_inv:
+        ELSE
         jp      z,TG_DRAW
+        ENDIF
         res     7,d
         ld      h,d
         ld      l,e
@@ -93,7 +115,12 @@ mp_tile_draw:
         call    mp_cpl
         pop     bc
         ld      hl,mp_cellbuf
+        IF      TG_POST
+        call    TG_DRAW_ART             ; (not tile_draw_art: the shadow says what it shows)
+        jp      mp_poll
+        ELSE
         jp      TG_DRAW_ART             ; (not tile_draw_art: the shadow says what it shows)
+        ENDIF
 
 ; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr,
 ; uint8_t inverse) __smallc
@@ -102,7 +129,7 @@ mp_tile_draw:
         PUBLIC  _plat_put_tile
         EXTERN  _view_tile_art
 _plat_put_tile:
-        IF      TG_POLL
+        IF      TG_PRE
         call    mp_poll
         ENDIF
         ld      hl,2
@@ -159,7 +186,12 @@ mp_pl_go:
         ld      de,mp_cellbuf
         jp      mp_draw
 
-; mp_cellbuf = the complement of the TG_BYTES bytes at de.  Uses a, b, de, hl.
+; mp_cellbuf = the complement of the TG_BYTES bytes at de (mp_cpl_buf: of
+; mp_cellbuf itself).  Uses a, b, de, hl.
+        IF      TG_PLANES == 2
+mp_cpl_buf:
+        ld      de,mp_cellbuf
+        ENDIF
 mp_cpl:
         ld      hl,mp_cellbuf
         ld      b,TG_BYTES
@@ -192,13 +224,24 @@ _mp_planar:
         inc     hl
         inc     hl
         ld      b,(hl)                  ; col
-        IF      TG_EXPAND
+        IF      TG_PLANES == 1
         push    af
         push    bc
         call    mp_expand               ; mp_cellbuf2 = the cell as drawn
         pop     bc
         pop     af
         ld      de,mp_cellbuf2
+        ENDIF
+        IF      TG_PLANES == 2
+        push    af
+        push    bc
+        ex      de,hl
+        ld      de,mp_cellbuf
+        ld      bc,24
+        ldir
+        pop     bc
+        pop     af
+        ld      de,mp_cellbuf
         ENDIF
         jp      mp_pl_go
 
@@ -303,6 +346,7 @@ mp_outside:
 ; The cell shows something the engine did not draw: forget it (and with an icon
 ; cache, if it is under the tool icons, they are no longer as they were drawn).
 ; Keeps a, b, c, de.
+        IF      TG_FORGET
 mp_forget:
         IF      TG_ICONS
         push    af
@@ -333,6 +377,7 @@ mp_fg_no:
         inc     hl
         ld      (hl),$FF
         ret
+        ENDIF
 
 ; void plat_map_forget(void): no cell of the map shows what the shadow says
 ; (text was drawn over it), and with an icon cache no icon is on the screen.

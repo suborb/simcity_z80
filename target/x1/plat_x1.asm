@@ -58,9 +58,13 @@ _mp_icons:
         ENDIF
         defc    TG_BYTES = 24
         defc    TG_MASK = $FF
-        defc    TG_EXPAND = 0
+        defc    TG_PLANES = 0
         defc    TG_ICONS = 0
         defc    TG_POLL = 1
+        defc    TG_PRE = 1
+        defc    TG_POST = 0
+        defc    TG_LAST = 0
+        defc    TG_FORGET = 1
         EXTERN  __x1_tile_backend, __x1_tile_draw, __x1_tile_draw_art
         defc    TG_BACKEND = __x1_tile_backend
         defc    TG_DRAW = __x1_tile_draw
