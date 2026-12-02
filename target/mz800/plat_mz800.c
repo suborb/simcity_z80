@@ -6,7 +6,6 @@ extern void mz_mode_bitmap(void);
 extern uint8_t mz_key_scan(void);
 extern uint16_t mz_ticks(void);
 extern void mz_wait_frame(void);
-extern uint8_t mz_cache[];                      /* the placer's byte for each cell: the number of the picture it shows, or $FF (plat_mz800.asm) */
 
 void plat_init(void)
 {
@@ -22,6 +21,8 @@ void plat_flush(void) { }
 #define NUM_ICONS 14
 extern const uint8_t mz_icons[];
 static uint16_t afford = 0xFFFF;
+extern uint8_t mz_icon_state[NUM_ICONS];         /* how each icon was drawn: 0xF0 | selected | affordable << 1, or 0 for not drawn: plat_clear (plat_mz800.asm) zeroes them */
+#define icon_state mz_icon_state
 
 void plat_afford(uint16_t mask) { afford = mask; }
 
@@ -33,7 +34,7 @@ void plat_icons(uint8_t selected)
 
     for (i = 0; i < NUM_ICONS; ++i) {
         state = (uint8_t)(0xF0 | (i == selected) | (((afford >> i) & 1) << 1));
-        if (mz_cache[40 + i * 2] == state)              /* (the icon's first cell says how it was drawn: the cache's $F0 and up are not pictures) */
+        if (icon_state[i] == state)
             continue;
         for (r = 0; r < 2; ++r)
             for (c = 0; c < 2; ++c) {
@@ -46,12 +47,12 @@ void plat_icons(uint8_t selected)
                 }
                 plat_put_tile((uint8_t)(i * 2 + c), (uint8_t)(1 + r), art, mz_icons[NUM_ICONS * 32 + cell], i == selected);
             }
-        mz_cache[40 + i * 2] = state;
+        icon_state[i] = state;
     }
 }
 
 /* The demand: a letter and seven cells of bar, 56 pixels, the zero mark at pixel 27, `level` pixels to the right in yellow (demand) or to the left in red (a shortfall) over blue.
-   A cell is drawn from a buffer that changes, so the placer's cache is told it holds nothing first. */
+   A cell is drawn from a buffer that changes: it is drawn every time (it is above the map: the engine's shadow does not have it). */
 #define COL_BAR_UP   (1 | (2 << 2))     /* pen 1 (yellow) on pen 2 (blue) */
 #define COL_BAR_DOWN (3 | (2 << 2))     /* pen 3 (red) on blue */
 
@@ -70,7 +71,6 @@ void plat_demand(uint8_t col, uint8_t row, char name, int8_t level)
         }
         art[0] = art[7] = 0;
         art[1] = art[2] = art[3] = art[4] = art[5] = art[6] = fill;
-        mz_cache[(uint16_t)row * 40 + col + 1 + k] = 0xFF;
         plat_put_tile((uint8_t)(col + 1 + k), row, art, level < 0 ? COL_BAR_DOWN : COL_BAR_UP, 0);
     }
 }

@@ -9,3 +9,5 @@
 #pragma redirect fputc_cons = l_ret
 #pragma redirect fputc_cons_generic = l_ret
 #pragma redirect fputc_cons_native = l_ret
+// the art is registered (tile_art_table), never defined: the generic tile_define is not wanted
+#pragma redirect __tile_nat_define = l_ret

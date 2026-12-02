@@ -2,10 +2,15 @@
 ; The video RAM is paged in at $8000-$9FFF (IN ($E0); IN ($E1) takes it out) only while drawing, so this code is below $8000 and reads nothing above it meanwhile: the art and
 ; font are copied to abuf first, bit reversed (a byte's leftmost pixel is its bit 0; the art has it in bit 7).  Both planes are at the same addresses: the write format ($CC)
 ; picks one.  A pixel is a pen (plane I bit + 2 * plane II bit); pens 0-3 are green, yellow, blue, red, as on the PC-6001mkII, whose art this uses.
-; A cell is an ink pen (bits 0-1) and a paper pen (bits 2-3) over a 1 bit picture, so in each plane its 8 bytes are all 0, all $FF, the picture or its complement: pl_zero,
-; pl_ones, pl_copy, pl_comp.
-; `cache` has a byte per map cell: the number of the picture it shows (offset in the art table / 8), or $FF for anything else; a cell that already shows the picture is left alone.
-; The icons keep $F0 + their state in their first cell's entry (plat_mz800.c).
+; A cell is an ink pen (bits 0-1) and a paper pen (bits 2-3) over a 1 bit picture, so in each plane its 8 bytes are all 0, all $FF, the picture or its complement.
+; z88dk's tile engine (include/tile.h) keeps the shadow of what each cell of the map shows (mp_cache, a word a cell: the picture's number, with bit 15 for the cursor's, or $FFFF) and its
+; MZ-800 backend for art of one bit a pixel and a pen byte a tile (TILE_FMT_1BPP_ATTRS) draws a cell that changed: the pictures are the engine's own table (8 * 345 bytes of art, then 345 pens),
+; registered as it is.  The icons and the bars give their own art and pens: tile_draw_art_attr.  Text goes through the engine's glyph slot (which leaves the shadow alone: plat_map_forget is for a popup that has covered the map); the sprites are drawn straight into the planes and forget the cell in the shadow.
+;
+; The routines that make a cell are as thin as the engine allows: of those plat_multi8.asm, plat_pasopia7.asm and plat_pc88.asm share, this machine has
+;   mp_entry            a = row, b = col: hl = the shadow's entry; carry if it is not in the map
+;   mp_forget           a = row, b = col: the cell shows something the engine did not draw
+;   mp_swap             a = the pen byte (ink in bits 0-1, paper in bits 2-3): the same with ink and paper swapped (the cursor of a cell the game makes up)
         SECTION code_driver
         PUBLIC  _mz_mode_bitmap
         PUBLIC  _plat_clear
@@ -14,20 +19,22 @@
         PUBLIC  _plat_puts
         PUBLIC  _plat_text_puts
         PUBLIC  _plat_put_tile
-        PUBLIC  _mz_cache
-        PUBLIC  cptr
+        PUBLIC  mp_forget
+        PUBLIC  _mz_icon_state
         PUBLIC  daddr
         PUBLIC  abuf
         PUBLIC  copy8rev
         EXTERN  _view_tile_art
 
         defc    PLANE0 = $8000
-                defc    CELLS = 40 * 25
+        defc    MAP_ROW = 6             ; the map's cell rows: the only ones with an entry in the engine's shadow
+        defc    MAP_ROWS = 19
+        defc    TEXT_PENS = 1 + 2 * 4   ; text: ink pen 1 on paper pen 2 (plane I the glyph, plane II its complement)
 
 ; void mz_mode_bitmap(void): RAM in at $0000 and $E000, the 320x200 4 colour mode with the video RAM paged in, the palette (pens 0 to 3: green, yellow, blue, red; the bright
 ; ones of the IGRB colours: 1 blue, 2 red, 4 green, 8 bright)
 _mz_mode_bitmap:
-        call    rev_init
+        call    mp_engine_init
         out     ($e0),a                 ; RAM at $0000-$0FFF
         out     ($e1),a                 ; RAM at $E000-$FFFF
         xor     a
@@ -45,36 +52,49 @@ mb1:    ld      a,(hl)
         ELSE
         ret
         ENDIF
-; the bit reversal table
-rev_init:
-        ld      hl,revtab
-        ld      c,0
-ri1:    ld      a,c
-        ld      e,0
-        ld      b,8
-ri2:    rra
-        rl      e
-        djnz    ri2
-        ld      (hl),e
-        inc     hl
-        inc     c
-        jr      nz,ri1
-        ret
+; The tile engine, as tile16_init sets it (that would select the console's backend as well): the map's rows of 40 cells; the backend; the art
+        EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox, __tile_oy, __tile_wide, asm_tile_backend_install, __mz800_tile_backend_1bpp
+        EXTERN  asm_tile16_put, asm_tile16_draw_art_attr, __tile_vec, __mz800_tile_draw_1bpp
+mp_engine_init:
+        ld      hl,mp_cache
+        ld      (__tile16_shadow),hl
+        ld      a,40
+        ld      (__tile16_cols),a
+        ld      a,MAP_ROWS
+        ld      (__tile16_rows),a
+        xor     a
+        ld      (__tile_ox),a
+        ld      a,MAP_ROW
+        ld      (__tile_oy),a
+        ld      a,1
+        ld      (__tile_wide),a
+        ld      hl,__mz800_tile_backend_1bpp
+        call    asm_tile_backend_install
+        ld      hl,_view_tile_art       ; tile_art_table(_view_tile_art, 0, 345): the engine's art and its pens (+2760), as they are
+        ld      de,0
+        ld      bc,345
+        jp      __tile_vec + 3
 
-; copy8rev: hl = 8 bytes of art -> abuf, each bit reversed.  Clobbers a, b, de, hl.
+; copy8rev: hl = 8 bytes of art -> abuf, each bit reversed (the planes have the left pixel in bit 0, the art in bit 7).  Clobbers a, bc, de, hl.
 copy8rev:
         ld      de,abuf
         ld      b,8
 cr1:    ld      a,(hl)
         inc     hl
-        push    hl
-        ld      hl,revtab
-        add     a,l
-        ld      l,a
-        jr      nc,cr2
-        inc     h
-cr2:    ld      a,(hl)
-        pop     hl
+        ld      c,a                     ; the byte mirrored: swap bits 1 and 0, 3 and 2, ... by xor, then the pairs and the nibbles
+        rlca
+        rlca
+        xor     c
+        and     $aa
+        xor     c
+        ld      c,a
+        rlca
+        rlca
+        rlca
+        rrc     c
+        xor     c
+        and     $66
+        xor     c
         ld      (de),a
         inc     de
         djnz    cr1
@@ -96,29 +116,65 @@ _plat_text_clear:
         ld      (hl),$ff
         ldir
         in      a,($e1)
-        ld      hl,cache
-        ld      de,cache+1
-        ld      bc,CELLS - 1
+        ; fall into plat_map_forget
+
+; void plat_map_forget(void): no cell of the map shows what the shadow says (text was drawn over it), and the icons are to be drawn again
+        PUBLIC  _plat_map_forget
+_plat_map_forget:
+        ld      hl,mp_cache
+        ld      de,mp_cache + 1
+        ld      bc,40 * MAP_ROWS * 2 - 1
         ld      (hl),$ff
+        ldir
+        ld      hl,_mz_icon_state
+        ld      de,_mz_icon_state + 1
+        ld      bc,13
+        ld      (hl),0
         ldir
         ret
 
-; cptr: b = column, c = row -> hl = the cell's entry in cache.  Keeps b and c; clobbers a, de.
-cptr:   ld      h,0
-        ld      l,c
+; mp_entry: a = row, b = column -> hl = the cell's entry in the shadow, or carry if it is not in the map.  Keeps a, b, c, de.
+mp_entry:
+        push    af
+        push    de
+        sub     MAP_ROW
+        jr      c,me_out
+        cp      MAP_ROWS
+        jr      nc,me_out
+        ld      l,a
+        ld      h,0
         add     hl,hl
         add     hl,hl
-        add     hl,hl                   ; 8 * row
+        add     hl,hl                   ; row * 8
         ld      d,h
         ld      e,l
         add     hl,hl
-        add     hl,hl                   ; 32 * row
-        add     hl,de                   ; 40 * row
+        add     hl,hl                   ; row * 32
+        add     hl,de                   ; row * 40
         ld      e,b
         ld      d,0
         add     hl,de
-        ld      de,cache
+        add     hl,hl                   ; * 2
+        ld      de,mp_cache
         add     hl,de
+        pop     de
+        pop     af
+        or      a
+        ret
+me_out: pop     de
+        pop     af
+        scf
+        ret
+
+; mp_forget: a = row, b = column: the cell shows something the engine did not draw.  Keeps a, b, c, de.
+mp_forget:
+        push    hl
+        call    mp_entry
+        jr      c,mf_out
+        ld      (hl),$ff
+        inc     hl
+        ld      (hl),$ff
+mf_out: pop     hl
         ret
 
 ; daddr: b = column, c = row -> hl = the cell's address in plane 0: PLANE0 + 320 * row + column.  Keeps b and c; clobbers a, de.
@@ -142,165 +198,100 @@ da1:    ld      de,PLANE0
         add     hl,de
         ret
 
-; The four plane routines: hl = the cell's address in the plane, de = the art, bc = 40 (a pixel row)
-pl_zero: xor    a
-        jr      pl_fill
-pl_ones: ld     a,$ff
-pl_fill:
-        REPT    7
-        ld      (hl),a
-        add     hl,bc
-        ENDR
-        ld      (hl),a
-        ret
-pl_copy:
-        REPT    7
-        ld      a,(de)
-        inc     de
-        ld      (hl),a
-        add     hl,bc
-        ENDR
-        ld      a,(de)
-        ld      (hl),a
-        ret
-pl_comp:
-        REPT    7
-        ld      a,(de)
-        inc     de
-        cpl
-        ld      (hl),a
-        add     hl,bc
-        ENDR
-        ld      a,(de)
-        cpl
-        ld      (hl),a
-        ret
+; ---- the cells the engine draws
 
-; plane: a = 0 zero, 1 ones, 2 copy, 3 complement
-plane:  or      a
-        jr      z,pl_zero
-        dec     a
-        jr      z,pl_ones
-        dec     a
-        jr      z,pl_copy
-        jr      pl_comp
-
-; cell: a = colour (ink | paper << 2), b = column, c = row, hl = the art (8 bytes).  Draws the cell.
-cell:   push    af
-        push    bc
-        call    copy8rev                ; the art, where the video RAM being paged in does not hide it, bit reversed
-        pop     bc
-        call    daddr
-        pop     af                      ; the colour
-        push    hl
-        ld      c,a
-        rrca
-        rrca
-        and     3
-        ld      b,a                     ; the paper
-        ld      a,c
-        and     3                       ; the ink
-        xor     b
-        ld      c,a                     ; ink xor paper
-        and     1
-        add     a,a
-        ld      d,a
-        ld      a,b
-        and     1
-        or      d
-        ld      (ci0),a                 ; plane I: 2 * (x bit 0) + (paper bit 0)
-        ld      a,c
-        and     2
-        ld      d,a
-        ld      a,b
-        srl     a
-        and     1
-        or      d
-        ld      (ci1),a                 ; plane II: the same with the bits 1
-        pop     hl
-        in      a,($e0)                 ; the video RAM in
-        push    hl
-        ld      de,abuf
-        ld      bc,40
-        ld      a,$01                   ; plane I
-        out     ($cc),a
-        ld      a,(ci0)
-        call    plane
-        pop     hl
-        ld      de,abuf
-        ld      bc,40
-        ld      a,$02                   ; plane II
-        out     ($cc),a
-        ld      a,(ci1)
-        call    plane
-        in      a,($e1)
-        ret
-
-; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc: the map's picture and its colour byte; inverse swaps ink and paper (the cursor)
+; plat_put_tile(col, row, art, attr, inverse) __smallc: the map's picture and its pen byte; inverse swaps ink and paper (the cursor).  A picture in the engine's art table goes through the engine
+; (its shadow says whether it is drawn, and the cursor is the picture's id with bit 15); any other art (an icon's, a bar's) is drawn with its pens.
 _plat_put_tile:
         IFDEF   MZ_COUNT
         ld      hl,(ctr_tile)
         inc     hl
         ld      (ctr_tile),hl
         ENDIF
-        push    ix
-        ld      ix,0
-        add     ix,sp
-        ld      a,$ff                   ; the picture's number: $FF for none
-        ld      l,(ix+4)                ; inverse
-        inc     l
-        dec     l
-        jr      nz,pt_key
-        ld      l,(ix+8)
-        ld      h,(ix+9)                ; the art
+        ld      hl,2
+        add     hl,sp
+        ld      a,(hl)
+        ld      (mp_inv),a              ; inverse
+        inc     hl
+        inc     hl
+        ld      a,(hl)
+        ld      (mp_pen),a              ; the pen byte
+        inc     hl
+        inc     hl
+        ld      e,(hl)
+        inc     hl
+        ld      d,(hl)                  ; de = art
+        inc     hl
+        ld      b,(hl)                  ; row
+        inc     hl
+        inc     hl
+        ld      c,(hl)                  ; col
+        push    de
+        ex      de,hl
         ld      de,_view_tile_art
         or      a
+        sbc     hl,de                   ; 8 * n
+        jr      c,mp_pt_other           ; below the table
+        push    hl
+        ld      de,8 * 345
         sbc     hl,de
-        jr      c,pt_key
-        ld      a,h
-        cp      8
-        ld      a,$ff
-        jr      nc,pt_key
+        pop     hl
+        jr      nc,mp_pt_other          ; past it
+        pop     de                      ; (the art: not needed)
         srl     h
         rr      l
         srl     h
         rr      l
         srl     h
-        rr      l
-        ld      a,l                     ; (255 is the no-picture value too)
-pt_key: push    af
-        ld      b,(ix+12)
-        ld      c,(ix+10)
-        call    cptr                    ; hl = the cell's entry
-        pop     af
-        inc     a
-        jr      z,pt3                   ; no number: draw it
-        dec     a
-        cp      (hl)
-        jr      z,pthit                 ; already there
-        ld      (hl),a
-        jr      pt4
-pt3:    ld      (hl),$ff
-pt4:        ld      a,(ix+4)
+        rr      l                       ; n
+        ld      a,(mp_inv)
         or      a
-        ld      a,(ix+6)                ; the colour byte
-        jr      z,noinv
-        ld      c,a                     ; swap ink and paper
-        rlca
-        rlca
-        and     $0c
+        ld      d,h
+        ld      e,l                     ; de = n
+        jr      z,mp_t_id
+        set     7,d                     ; the cursor: the pens swapped
+mp_t_id:
+        ld      a,b
+        sub     MAP_ROW                 ; (the engine adds its origin back)
+        jr      c,mp_pt_direct          ; not in the map's rows (the engine does not clip): drawn as it is
+        cp      MAP_ROWS
+        jr      nc,mp_pt_direct
+        ld      b,a
+        call    asm_tile16_put          ; de = id, c = x, b = y
+        jp      mp_poll
+mp_pt_direct:
+        call    __mz800_tile_draw_1bpp
+        jp      mp_poll
+mp_pt_other:                            ; art of the game's own: with its pens (swapped if inverse)
+        pop     hl                      ; hl = the art
+        ld      a,(mp_inv)
+        or      a
+        ld      a,(mp_pen)
+        call    nz,mp_swap
+        ld      d,a                     ; the pens
+        ld      a,b
+        sub     MAP_ROW                 ; from the engine's origin: a row above the map is a large one
+        ld      b,a
+        ld      a,d
+        call    asm_tile16_draw_art_attr  ; hl = art, c = x, b = y, a = the pens
+        jp      mp_poll
+
+; a = the pen byte with ink and paper swapped.  Uses d and e: the row and column are kept.
+mp_swap:
         ld      d,a
-        ld      a,c
+        rlca
+        rlca
+        and     $0c                     ; the ink, as paper
+        ld      e,a
+        ld      a,d
         rrca
         rrca
-        and     $03
-        or      d
-noinv:  ld      l,(ix+8)
-        ld      h,(ix+9)
-        ld      b,(ix+12)
-        ld      c,(ix+10)
-        call    cell
-pthit:  pop     ix
+        and     3                       ; the paper, as ink
+        or      e
+        ret
+
+; keep the sound going while the map is drawn
+mp_poll:
         IFDEF   HAVE_SOUND
         EXTERN  ay_poll
         jp      ay_poll                 ; (the sound's ticks go on while the map is drawn)
@@ -341,30 +332,11 @@ gtext:  sub     32
         add     hl,de
         jr      gdraw
 gblank: ld      hl,blank
-gdraw:  push    hl                      ; the glyph
-        call    cptr
-        ld      (hl),$ff                ; the cell shows text now
-        call    daddr
-        pop     de
-        push    hl
-        ex      de,hl
-        call    copy8rev                ; (the glyph copied, as for a cell)
-        pop     hl
-        in      a,($e0)
-        push    hl
-        ld      de,abuf
-        ld      bc,40
-        ld      a,$01
-        out     ($cc),a
-        call    pl_copy
-        pop     hl
-        ld      de,abuf
-        ld      bc,40
-        ld      a,$02
-        out     ($cc),a
-        call    pl_comp
-        in      a,($e1)
-        ret
+gdraw:  ld      a,b                     ; the library's glyph slot: hl = the glyph, c = x, b = y (screen cells: no origin, and the shadow is not touched:
+        ld      b,c                     ; plat_map_forget says what a popup has covered), a = the pens, ink 1 (bits 0-1) on paper 2 (bits 2-3)
+        ld      c,a
+        ld      a,TEXT_PENS
+        jp      __tile_vec + 21
 
 ; void plat_put(uint8_t col, uint8_t row, uint8_t ch) __smallc
 _plat_put:
@@ -424,17 +396,18 @@ _mz_icons:                              ; the 14 tool icons: 4 cells of 8 bytes 
         BINARY  "assets/icons_mk2.bin"
 blank:  defs    8
 
+        SECTION code_driver
+mp_inv: defb    0
+mp_pen: defb    0
+
         SECTION bss_user
 abuf:   defs    8
-revtab: defs    256
-ci0:    defb    0
-ci1:    defb    0
 pcol:   defb    0
 psb:    defw    0
 psn:    defb    0
 prow:   defb    0
-_mz_cache:
-cache:  defs    CELLS
+mp_cache: defs  40 * MAP_ROWS * 2       ; what each map cell shows (40 x 19 words)
+_mz_icon_state: defs 14                 ; how each icon was drawn (plat_mz800.c)
         IFDEF   MZ_COUNT
         PUBLIC  ctr_tile, ctr_glyph
 ctr_tile:  defw 0

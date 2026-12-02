@@ -49,6 +49,37 @@ _mp_icons:
 
         SECTION code_user
 
+        IFNDEF  TARGET_X1TURBOZ
+; The placer routines for z88dk's tile engine are target/common/tile_glue.inc's.
+        IFDEF   FINE_ZONE_LEVELS
+        defc    PICS = 471
+        ELSE
+        defc    PICS = 345
+        ENDIF
+        defc    TG_BYTES = 24
+        defc    TG_MASK = $FF
+        defc    TG_PLANES = 0
+        defc    TG_ICONS = 0
+        defc    TG_POLL = 1
+        defc    TG_PRE = 1
+        defc    TG_POST = 0
+        defc    TG_LAST = 0
+        defc    TG_FORGET = 1
+        EXTERN  __x1_tile_backend, __x1_tile_draw, __x1_tile_draw_art
+        defc    TG_BACKEND = __x1_tile_backend
+        defc    TG_DRAW = __x1_tile_draw
+        defc    TG_DRAW_ART = __x1_tile_draw_art
+        INCLUDE "target/common/tile_glue.inc"
+
+; Keep the sound's ticks going (the target does not look at the keys while it
+; draws).
+mp_poll:
+        IFDEF   HAVE_SOUND
+        jp      ay_poll
+        ELSE
+        ret
+        ENDIF
+        ELSE
 ; The cell's 24 bytes from de (blue, red, green: eight lines each) to the screen cell mp_scr.  Uses all but IX.
 mp_draw:
         ld      hl,(mp_scr)
@@ -106,6 +137,8 @@ mp_zero8:
         ret
         ENDIF
 
+        ENDIF
+
 ; a = row, b = col: hl and mp_scr = the cell's offset, row * 40 + col.  Uses a, hl.
 mp_scraddr:
         push    de
@@ -132,12 +165,14 @@ mp_scraddr:
 ; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr, uint8_t inverse) __smallc
 ; A map picture: art is _view_tile_art + 8 * n, drawn from mp_tiles (24 bytes a picture).  The attribute is not used; `inverse` draws the
 ; complement (the cursor).
+        IFDEF   TARGET_X1TURBOZ
         IFNDEF  TARGET_X1TURBOZ
         PUBLIC  _plat_put_tile
 _plat_put_tile:
+        call    mp_poll
         ld      hl,2
         add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
+        ld      a,(hl)                  ; inverse (0 or 1)
         inc     hl
         inc     hl
         inc     hl
@@ -146,49 +181,65 @@ _plat_put_tile:
         inc     hl
         ld      d,(hl)
         inc     hl
-        ld      a,(hl)
+        ld      b,(hl)                  ; row
         inc     hl
         inc     hl
-        ld      b,(hl)
-        call    mp_cached
-        ret     c
-        ; a = row, b = col, c = inverse, de = art
+        ld      c,(hl)                  ; col
         push    af
-        push    bc
         ex      de,hl
         ld      de,_view_tile_art
         or      a
         sbc     hl,de                   ; 8 * n
+        srl     h
+        rr      l
+        srl     h
+        rr      l
+        srl     h
+        rr      l                       ; n
+        pop     af
+        or      a
         ld      d,h
         ld      e,l
-        add     hl,hl
-        add     hl,de                   ; 24 * n
-        ld      de,mp_tiles
-        add     hl,de
-        ex      de,hl                   ; de = its planes
-        pop     bc
-        pop     af
+        jr      z,mp_t_id
+        set     7,d                     ; the cursor: the same picture complemented, which is another id
+mp_t_id:
+        ld      a,b
+        sub     MAP_ROW                 ; (the engine adds its origin back)
+        jp      c,mp_tile_draw          ; not in the map's rows (the engine does not clip): drawn as it is
+        cp      MAP_ROWS
+        jp      nc,mp_tile_draw
+        ld      b,a
+        jp      asm_tile16_put          ; de = id, c = x, b = y
         ENDIF
+
+; a = row, b = col, c = inverse, de = 24 bytes: drawn in the cell, or its complement.
 mp_pl_go:
         bit     0,c
         jr      z,mp_pl_draw
-        push    af                      ; the complement into mp_pix3
+        push    af
         push    bc
-        ld      hl,mp_pix3
-        ld      b,24
+        call    mp_cpl
+        pop     bc
+        pop     af
+        ld      de,mp_cellbuf
+mp_pl_draw:
+        IFDEF   TARGET_X1TURBOZ
+        call    mp_scraddr
+        ENDIF
+        jp      mp_draw
+
+; mp_cellbuf = the complement of the 24 bytes at de.  Uses a, b, de, hl.
 mp_cpl:
+        ld      hl,mp_cellbuf
+        ld      b,24
+mp_cpl_lp:
         ld      a,(de)
         cpl
         ld      (hl),a
         inc     de
         inc     hl
-        djnz    mp_cpl
-        pop     bc
-        pop     af
-        ld      de,mp_pix3
-mp_pl_draw:
-        call    mp_scraddr
-        jp      mp_draw
+        djnz    mp_cpl_lp
+        ret
 
 ; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t inverse) __smallc
 ; A cell from 24 bytes: a plane (blue, red, green) of eight lines after another, as plat_put_tile draws the map's pictures (the complement if
@@ -235,9 +286,12 @@ _mp_tile1:
         inc     hl
         inc     hl
         ld      b,(hl)
+        IFDEF   TARGET_X1TURBOZ
         call    mp_forget
+        ENDIF
         jr      mp_cell_nc
 
+        IFDEF   TARGET_X1TURBOZ
 ; A map cell that already shows this picture is left alone: mp_cache has a word for each cell of the map, its art address xor the inverse
 ; flag (art addresses differ by 8 or more), or $FFFF if it shows something else.  a = row, b = col, c = inverse, de = art.  Carry if it is
 ; as wanted; else the entry is updated.  Keeps a, b, c, de.
@@ -270,6 +324,8 @@ mp_nocache:
         pop     af
         or      a
         ret
+
+        ENDIF
 
 ; hl = the cache entry of cell a = row, b = column; carry if the cell is not in the map.  Keeps a, b, c, de.
 mp_entry:
@@ -314,6 +370,7 @@ mp_forget:
         ld      (hl),$FF
         ret
 
+        IFDEF   TARGET_X1TURBOZ
 ; Other drawing in a cell: the cache no longer applies.  a = row, b = col, c = attribute, de = 8 bytes of art.
 mp_cell:
         call    mp_forget
@@ -325,12 +382,12 @@ mp_cell_nc:
         ld      a,d
         call    mp_scraddr
         call    mp_build
-        ld      de,mp_pix3
+        ld      de,mp_cellbuf
         jp      mp_draw
 
-; The art at mp_src in the colours of mp_attr, as three planes of eight lines in mp_pix3.
+; The art at mp_src in the colours of mp_attr, as three planes of eight lines in mp_cellbuf.
 mp_build:
-        ld      de,mp_pix3
+        ld      de,mp_cellbuf
         ld      a,3
 mp_bd_pl:
         ld      (mp_pn),a
@@ -365,6 +422,21 @@ mp_bd_pl:
         dec     a
         jr      nz,mp_bd_pl
         ret
+        ELSE
+; A glyph in a cell by the library's glyph slot (the screen's cells: the shadow is not touched, plat_map_forget says what a popup has covered).
+; a = row, b = col, c = attribute, de = 8 bytes of art.
+mp_cell:
+mp_cell_nc:
+        ex      de,hl                   ; hl = the art
+        ld      e,a                     ; row
+        ld      a,c                     ; the attribute
+        ld      c,b                     ; col
+        ld      b,e                     ; row
+        call    asm_tile_glyph
+        jp      mp_poll
+        ENDIF
+
+        ENDIF
 
 ; void plat_text_attr(uint8_t col, uint8_t row, uint8_t n, uint8_t attr) __smallc
 ; Recolours n cells of text already drawn: the glyph is read back from the blue plane (where it was drawn white) and drawn again in the
@@ -391,7 +463,9 @@ ta_cell:
         ld      a,(mp_ta + 2)
         ld      b,a
         ld      a,(mp_ta + 1)
+        IFDEF   TARGET_X1TURBOZ
         call    mp_forget
+        ENDIF
         call    mp_scraddr
         ld      a,h
         or      $40
@@ -477,6 +551,7 @@ mp_or8:
         ENDR
         ret
 
+        IFDEF   TARGET_X1TURBOZ
 ; c = the attribute with ink and paper swapped.  Uses a, b.
 mp_swap:
         ld      a,c
@@ -493,6 +568,8 @@ mp_swap:
         or      b
         ld      c,a
         ret
+
+        ENDIF
 
 ; void plat_put_bitmap(uint8_t col, uint8_t row, const uint8_t *art) __smallc
 ; The 8 bytes of art, white on black.
@@ -621,6 +698,9 @@ mp_crtc_lp:
         jr      nz,_plat_clear
         inc     a
         ld      (mp_up),a
+        IFNDEF  TARGET_X1TURBOZ
+        call    mp_tile_init
+        ENDIF
         IFDEF   HAVE_SOUND
         call    snd_init
         ENDIF
@@ -657,12 +737,24 @@ mp_clear_lp:
         jr      nz,mp_clear_lp
         inc     b
         jr      nz,mp_clear_lp
-        ld      hl,mp_cache             ; and no cell shows what the cache says
+        IFNDEF  TARGET_X1TURBOZ
+        jp      _plat_map_forget
+        ELSE
+        ; fall into plat_map_forget
+        ENDIF
+
+        IFDEF   TARGET_X1TURBOZ
+; void plat_map_forget(void): no cell of the map shows what the cache says (text was drawn over it)
+        PUBLIC  _plat_map_forget
+_plat_map_forget:
+        ld      hl,mp_cache
         ld      de,mp_cache + 1
         ld      bc,40 * MAP_ROWS * 2 - 1
         ld      (hl),$FF
         ldir
         ret
+
+        ENDIF
 
 ; 2048 bytes of a to the I/O addresses from bc on
 mp_fill_text:
@@ -965,15 +1057,19 @@ mp_vtab: defs   512                     ; the interrupt vector table, on a page 
 
         SECTION code_user
 mp_up:   defb   0                       ; plat_init has run: our keyboard handler is in
+        IFDEF   TARGET_X1TURBOZ
 mp_attr: defb   0                       ; the cell's attribute (shifted a plane at a time by mp_build)
+        ENDIF
 mp_src:  defw   0                       ; the art being drawn
 mp_scr:  defw   0                       ; the cell's offset
 mp_clock: defw  0
 mp_event: defb  0                       ; the key pressed since plat_key last looked, or 0
 mp_ta:   defs   4                       ; plat_text_attr: the count, the row, the column and the attribute
+        IFDEF   TARGET_X1TURBOZ
 mp_pn:   defb   0                       ; the plane being built
+        ENDIF
 mp_g8:   defs   8                       ; plat_text_attr: the glyph read back
-mp_pix3: defs   24                      ; a cell's three planes as drawn
+mp_cellbuf: defs   24                      ; a cell's three planes as drawn
 ; The line pieces of the boxes' frames, pipes two pixels thick with rounded corners: 1 top left, 2 top right, 3 bottom left, 4 bottom
 ; right, 5 across, 6 down (codes the frames' strings in plat_config.h have, below the space: mp_char takes them for these)
 mp_box:

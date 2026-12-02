@@ -47,7 +47,7 @@ Z88_PLATFORM = target/z88/plat_z88.c target/z88/plat_z88.asm target/z88/fgets_co
 
 # Everything a build depends on.
 DEPS = Makefile $(wildcard ui/*.c ui/*.h ui/*.asm engine/*.asm engine/*.inc engine/*.h platform/common/*.asm \
-         platform/console/*.[chai]* target/*/*.[chai]* target/*/*.inc) assets/map_art.bin assets/map_art_aq.bin assets/map_art_mk2.bin assets/icons_mk2.bin assets/udgs.bin assets/icons.bin assets/icons_spec.bin assets/cpc_icons.bin assets/st_sounds.bin
+         platform/console/*.[chai]* target/*/*.[chai]* target/*/*.inc) assets/map_art.bin assets/map_art_aq.bin assets/map_art_mk2.bin assets/map_attrs_mk2.bin assets/icons_mk2.bin assets/udgs.bin assets/icons.bin assets/icons_spec.bin assets/cpc_icons.bin assets/st_sounds.bin
 
 AQPLUS = build/aqplus/simcity.aqx
 NC200  = build/nc200/simcity.img
@@ -193,6 +193,7 @@ build/common/fine_tiles_640x200_3bpp.bin: $(TILES_STAMP) assets/$(TILESET)_tiles
 # (CRT_TRIM_BSS: it is not on the tape: its 16 KB of map and mini maps, and the cache of what each cell shows) and must end
 # below the doubling table at $F800, which has the stack above it.
 MULTI8_TABLE = 0xF800
+MULTI8_TILE_FLAG = -pragma-export:__tile_double_table=$(MULTI8_TABLE)
 MULTI8_FINE ?= 1
 ifeq ($(MULTI8_FINE),1)
 MULTI8_FINE_FLAGS = -DFINE_ZONE_LEVELS -Ca-DFINE_ZONE_LEVELS
@@ -205,7 +206,7 @@ endif
 $(MULTI8): $(DEPS) $(MULTI8_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +multi8 -subtype=64k -create-app $(COMMON) -pragma-include:target/multi8/zpragma.inc \
-	    -Itarget/multi8 -DTARGET_MULTI8 -Ca-DTARGET_MULTI8 $(MULTI8_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_ADDR_PORT=24 -Ca-DAY_DATA_PORT=25 -Ca-DAY_SCALE $(GAME) $(ENTROPY) $(MENU) target/multi8/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(MULTI8_PLATFORM) -o $(@D)/simcity
+	    -Itarget/multi8 -DTARGET_MULTI8 -Ca-DTARGET_MULTI8 $(MULTI8_FINE_FLAGS) $(MULTI8_TILE_FLAG) -Ca-DHAVE_MINIMAP_SQUARE -Ca-DHAVE_SOUND -Ca-DAY_ADDR_PORT=24 -Ca-DAY_DATA_PORT=25 -Ca-DAY_SCALE $(GAME) $(ENTROPY) $(MENU) target/multi8/plat_sound.asm target/common/ay_hooks.asm target/common/ay_sfx.asm $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(MULTI8_PLATFORM) -o $(@D)/simcity
 	@size=`wc -c < $(@D)/simcity.bin`; end=`sed -n 's/^__BSS_END_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
 	    echo "multi8 image: $$size bytes (the uninitialised data ends at $$(printf '%X' $$(( 0x$$end ))), the table is at $$(printf '%X' $$(( $(MULTI8_TABLE) ))))"; \
 	    [ $$(( 0x$$end )) -le $$(( $(MULTI8_TABLE) )) ] || { echo "the uninitialised data runs into the doubling table"; rm -f $@; exit 1; }
@@ -215,7 +216,7 @@ $(MULTI8): $(DEPS) $(MULTI8_TILES)
 
 # The NEC PC-8801 in its all-RAM mode (a bootable disk): code and data from $0000, the stack under the uninitialised data,
 # which starts at PC88_BSS and runs over $C000, where the screen is paged in.  It shares the Multi 8's pictures.
-PC88_BSS = 0xB600
+PC88_BSS = 0xB5C0               # (the stack is under it: it was $B600, and the tile engine's variables took 64 bytes of it)
 PC88_CLIB ?=                    # -clib=v1: no ALU, for the original PC-8801 (plane by plane)
 PC88_IMAGE_LIMIT = 0xB100       # (the doubling table is at $B100-$B2FF, and the stack gets the rest, down from the uninitialised data)
 
@@ -231,7 +232,7 @@ endif
 $(PC88): $(DEPS) $(PC88_TILES)
 	@mkdir -p $(@D)
 	$(ZCC) +pc88 -subtype=disk $(PC88_CLIB) -create-app $(COMMON) -pragma-include:target/pc88/zpragma.inc \
-	    -Itarget/pc88 -DTARGET_PC88 -Ca-DTARGET_PC88 $(PC88_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-D__crt_org_bss=$(PC88_BSS) $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC88_PLATFORM) -o $(@D)/simcity.bin
+	    -Itarget/pc88 -DTARGET_PC88 -Ca-DTARGET_PC88 $(PC88_FINE_FLAGS) -Ca-DHAVE_MINIMAP_SQUARE -Ca-D__crt_org_bss=$(PC88_BSS) -pragma-export:__tile_double_table=0xB100 $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(LINEEDIT) $(PC88_PLATFORM) -o $(@D)/simcity.bin
 	@size=`wc -c < $(@D)/simcity.bin`; echo "pc88 image: $$size bytes (limit $$(( $(PC88_IMAGE_LIMIT) )))"; \
 	    [ $$size -le $$(( $(PC88_IMAGE_LIMIT) )) ] || { echo "the image runs into the stack"; rm -f $@; exit 1; }
 	@# the placer's variables must be in the low RAM: the screen is paged over $$C000-$$FFFF while it draws
@@ -393,7 +394,13 @@ PC8001MK2_PLATFORM = target/pc8001mk2/plat_pc8001mk2.c target/pc8001mk2/plat_pc8
 build/pc8001mk2/dbl.bin: tools/make_dbl_table.py
 	@mkdir -p $(@D)
 	python3 tools/make_dbl_table.py $@
-$(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin
+build/pc8001mk2/icons2.bin: tools/make_mk2_icons.py assets/cpc_icons.bin
+	@mkdir -p $(@D)
+	python3 tools/make_mk2_icons.py $@
+build/pc8001mk2/tiles2.bin: tools/make_mk2_tiles.py tools/extract_cpc_tiles.py assets/cpc_tiles.bin
+	@mkdir -p $(@D)
+	python3 tools/make_mk2_tiles.py $@
+$(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin build/pc8001mk2/tiles2.bin build/pc8001mk2/icons2.bin target/common/tile_glue.inc
 	@mkdir -p $(@D)
 	$(ZCC) +pc8001 -subtype=disk -create-app $(COMMON) -pragma-include:target/pc8001mk2/zpragma.inc -Itarget/pc8001mk2 -Ca-Itarget/pc8001mk2 \
 	    -DTARGET_PC8001MK2 -Ca-DTARGET_PC8001MK2 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DFMT_WIDTH=40 $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(PC8001MK2_PLATFORM) -o $(@D)/simcity
@@ -452,6 +459,8 @@ $(MZ800): $(DEPS)
 	    echo "mz800: the program and its data end at $$dtail, the uninitialised data at $$tail (the stack is the top of memory)"; \
 	    ctail=`sed -n 's/^__code_driver_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
 	    [ $$(( 0x$$ctail )) -le 32768 ] || { echo "the drawing code (section code_driver) ends at $$ctail, past the video RAM window at $$8000"; rm -f $@; exit 1; }; \
+	    ttail=`sed -n 's/^__code_tile_tail *= \$$\([0-9A-Fa-f]*\).*/\1/p' $(@D)/simcity.map`; \
+	    [ $$(( 0x$$ttail )) -le 32768 ] || { echo "the tile engine's code (section code_tile) ends at $$ttail, past the video RAM window at $$8000"; rm -f $@; exit 1; }; \
 	    [ $$(( 0x$$tail )) -le $$(( $(MZ800_TOP) )) ] || { echo "the uninitialised data runs into the stack"; rm -f $@; exit 1; }; \
 	    [ $$(( 1 + ( 0x$$dtail - 0x2000 + 255 ) / 256 )) -le $(MZ800_SLOT_BASE) ] || { echo "the program runs into the save slots (logical sector $(MZ800_SLOT_BASE): target/mz800/plat_files.c)"; rm -f $@; exit 1; }
 

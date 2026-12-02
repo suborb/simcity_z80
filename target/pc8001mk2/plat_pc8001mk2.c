@@ -1,15 +1,18 @@
 /* NEC PC-8001mkII platform: the 320x200 bitmap (plat_pc8001mk2.asm draws the cells and the text), the keyboard matrix and the frame count, both polled (no interrupts are used). */
 #include <stdint.h>
 #include "platform.h"
+#include <tile.h>
 
 extern void pc_mode_bitmap(void);
-extern uint8_t mk_cache[];                      /* the placer's byte for each cell: the number of the picture it shows, or $FF (plat_pc8001mk2.asm) */
+extern void mp_tile_init(void);                 /* the engine and the pictures (the tile glue, plat_pc8001mk2.asm) */
+extern uint8_t mp_istate[];                     /* how each tool icon was drawn, 0 if not known (plat_pc8001mk2.asm; plat_map_forget clears them) */
 extern uint8_t pc_vsync(void);                  /* 1 once for each time the display's vertical retrace has begun since the last call (plat_input.asm) */
 extern uint16_t in_Inkey(void);                 /* z88dk: the ASCII code of a key held down, with the shift state, or 0 and carry (the cursor keys are 11 up, 9 right, 10 down, 8 left) */
 
 void plat_init(void)
 {
     pc_mode_bitmap();
+    mp_tile_init();
     plat_clear();
 }
 
@@ -17,40 +20,47 @@ void plat_exit(void) { }
 void plat_flush(void) { }
 
 
-/* The tool icons: 16x16 pictures of four cells (the art, then each cell's colour byte); the one selected is inverted, a tool there is no money for is thinned to a checkerboard. */
+/* The tool icons: 16x16 pictures of four cells of 16 bytes (z88dk's CHUNKY2), then each icon's face as a byte of four pixels; the one selected is complemented (every pen xor 3),
+   a tool there is no money for is thinned to a checkerboard of its face. */
 #define NUM_ICONS 14
 extern const uint8_t mk_icons[];
+#define MAP_ROW 6                              /* the engine's origin (plat_pc8001mk2.asm): a row above the map is a large y */
 static uint16_t afford = 0xFFFF;
 
 void plat_afford(uint16_t mask) { afford = mask; }
 
 void plat_icons(uint8_t selected)
 {
-    uint8_t i, r, c, k, cell, state;
+    uint8_t i, r, c, k, state, face;
     const uint8_t *art;
-    uint8_t thin[8];
+    uint8_t thin[16];
 
     for (i = 0; i < NUM_ICONS; ++i) {
         state = (uint8_t)(0xF0 | (i == selected) | (((afford >> i) & 1) << 1));
-        if (mk_cache[40 + i * 2] == state)              /* (the icon's first cell says how it was drawn: the cache's $F0 and up are not pictures) */
+        if (mp_istate[i] == state)
             continue;
+        face = mk_icons[NUM_ICONS * 64 + i];
         for (r = 0; r < 2; ++r)
             for (c = 0; c < 2; ++c) {
-                cell = (uint8_t)(i * 4 + r * 2 + c);
-                art = mk_icons + cell * 8;
-                if (!((afford >> i) & 1)) {
-                    for (k = 0; k < 8; ++k)
-                        thin[k] = art[k] & ((k & 1) ? 0xAA : 0x55);
+                art = mk_icons + (i * 4 + r * 2 + c) * 16;
+                if (i == selected || !((afford >> i) & 1)) {
+                    for (k = 0; k < 16; ++k) {
+                        uint8_t m = ((k >> 1) & 1) ? 0x33 : 0xCC;       /* every other pixel */
+                        uint8_t b = art[k];
+                        if (!((afford >> i) & 1))
+                            b = (uint8_t)((b & m) | (face & ~m));
+                        thin[k] = (i == selected) ? (uint8_t)~b : b;
+                    }
                     art = thin;
                 }
-                plat_put_tile((uint8_t)(i * 2 + c), (uint8_t)(1 + r), art, mk_icons[NUM_ICONS * 32 + cell], i == selected);
+                tile16_draw_art((uint8_t)(i * 2 + c), (uint8_t)(1 + r - MAP_ROW), art);
             }
-        mk_cache[40 + i * 2] = state;
+        mp_istate[i] = state;
     }
 }
 
 /* The demand: a letter and seven cells of bar, 56 pixels, the zero mark at pixel 27, `level` pixels to the right in yellow (demand) or to the left in red (a shortfall) over blue.
-   A cell is drawn from a buffer that changes, so the placer's cache is told it holds nothing first. */
+   (The bars' cells are not in the map: the engine's shadow does not hold them.) */
 #define COL_BAR_UP   (1 | (2 << 2))     /* pen 1 (yellow) on pen 2 (blue) */
 #define COL_BAR_DOWN (3 | (2 << 2))     /* pen 3 (red) on blue */
 
@@ -69,7 +79,6 @@ void plat_demand(uint8_t col, uint8_t row, char name, int8_t level)
         }
         art[0] = art[7] = 0;
         art[1] = art[2] = art[3] = art[4] = art[5] = art[6] = fill;
-        mk_cache[(uint16_t)row * 40 + col + 1 + k] = 0xFF;
         plat_put_tile((uint8_t)(col + 1 + k), row, art, level < 0 ? COL_BAR_DOWN : COL_BAR_UP, 0);
     }
 }

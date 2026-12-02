@@ -29,6 +29,7 @@
 #define HAVE_ICONS              /* the tools as 16x16 pictures */
 #define HAVE_STATUS_SLICE       /* the status panel is drawn a part a pass, so the cursor does not stop while it is (ui/game.c) */
 #define HAVE_ICON_CACHE         /* plat_icons draws only the icons that changed (plat_icon_same) */
+#define HAVE_TILE_SHADOW        /* plat_map_forget: the map drawn through z88dk's tile engine keeps a shadow of its cells */
 #define ICONS_FETCH             /* ... which are in the PCG RAM (mp_icon_fetch) */
 #define HAVE_TEXT_COLOUR        /* the budget and evaluation screens coloured, with bars (plat_text_attr, plat_bar) */
 #define NO_BAR_TRACK            /* the bars have no checkerboard track: just the fill and the zero mark */

@@ -9,8 +9,8 @@
 ; (target/pc8001mk2/plat_minimap.c has the same pairs for the key.)
         SECTION code_user
         PUBLIC  _plat_put_minirow
-        EXTERN  _gv_rowbuf
-        EXTERN  _gv_write
+        EXTERN  _mp_rowbuf
+        EXTERN  _mp_write
         defc    P_G = 2
         defc    P_Y = 3
         defc    P_B = 0
@@ -93,7 +93,7 @@ mm_hb:  push    ix
         pop     ix                      ; ix = the colours
         push    bc
         pop     iy                      ; iy = base
-        ld      hl,_gv_rowbuf
+        ld      hl,_mp_rowbuf
         ld      b,48                    ; two tiles a byte pair: 48 of them
 mm_g:   push    bc
         ld      c,0                     ; c = the even line's byte, d = the odd line's, built from two tiles (the left tile in the high nibble)
@@ -146,11 +146,11 @@ mm_n:   ld      a,c
         pop     ix
         ld      hl,(mm_dst)             ; the even line
         push    hl
-        ld      hl,_gv_rowbuf
+        ld      hl,_mp_rowbuf
         push    hl
         ld      hl,48
         push    hl
-        call    _gv_write
+        call    _mp_write
         pop     hl
         pop     hl
         pop     hl
@@ -158,11 +158,11 @@ mm_n:   ld      a,c
         ld      de,80
         add     hl,de
         push    hl
-        ld      hl,_gv_rowbuf + 48
+        ld      hl,_mp_rowbuf + 48
         push    hl
         ld      hl,48
         push    hl
-        call    _gv_write
+        call    _mp_write
         pop     hl
         pop     hl
         pop     hl

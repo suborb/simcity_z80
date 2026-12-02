@@ -53,32 +53,35 @@ _mp_icons:
 
         SECTION code_user
 
-; The cell's 24 bytes from de (blue, red, green: eight lines each) to the screen
-; cell mp_scr.  Uses all but IX.
-mp_draw:
-        ld      hl,(mp_scr)
-        ld      a,h
-        or      $40
-        ld      b,a
-        ld      c,l
-        call    mp_plane8
-        call    mp_plane8
-        call    mp_plane8
+; The placer routines for z88dk's tile engine are target/common/tile_glue.inc's.
+        IFDEF   FINE_ZONE_LEVELS
+        defc    PICS = 471
+        ELSE
+        defc    PICS = 345
+        ENDIF
+        defc    TG_BYTES = 24
+        defc    TG_MASK = $FF
+        defc    TG_PLANES = 0
+        defc    TG_ICONS = 0
+        defc    TG_POLL = 1
+        defc    TG_PRE = 1
+        defc    TG_POST = 0
+        defc    TG_LAST = 0
+        defc    TG_FORGET = 1
+        EXTERN  __spc1500_tile_backend, __spc1500_tile_draw, __spc1500_tile_draw_art
+        defc    TG_BACKEND = __spc1500_tile_backend
+        defc    TG_DRAW = __spc1500_tile_draw
+        defc    TG_DRAW_ART = __spc1500_tile_draw_art
+        INCLUDE "target/common/tile_glue.inc"
+
+; Keep the sound's ticks going (the target does not look at the keys while it
+; draws).
+mp_poll:
         IFDEF   HAVE_SOUND
-        jp      ay_poll                 ; (the sound's ticks go on while the screen is drawn)
+        jp      ay_poll
         ELSE
         ret
         ENDIF
-mp_plane8:
-        REPT    8
-        ld      a,(de)
-        inc     de
-        out     (c),a
-        ld      a,b
-        add     a,8
-        ld      b,a
-        ENDR
-        ret
 
 ; a = row, b = col: hl and mp_scr = the cell's offset, row * 40 + col.  Uses a,
 ; hl.
@@ -99,253 +102,6 @@ mp_scraddr:
         add     hl,de
         ld      (mp_scr),hl
         pop     de
-        ret
-
-; void plat_put_tile(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr,
-; uint8_t inverse) __smallc
-; A map picture: art is _view_tile_art + 8 * n, drawn from mp_tiles (24 bytes a
-; picture).  The attribute is not used; `inverse` draws the
-; complement (the cursor).
-        PUBLIC  _plat_put_tile
-_plat_put_tile:
-        ld      hl,2
-        add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
-        inc     hl
-        inc     hl
-        inc     hl
-        inc     hl                      ; (past the attribute)
-        ld      e,(hl)
-        inc     hl
-        ld      d,(hl)
-        inc     hl
-        ld      a,(hl)
-        inc     hl
-        inc     hl
-        ld      b,(hl)
-        call    mp_cached
-        ret     c
-        ; a = row, b = col, c = inverse, de = art
-        push    af
-        push    bc
-        ex      de,hl
-        ld      de,_view_tile_art
-        or      a
-        sbc     hl,de                   ; 8 * n
-        ld      d,h
-        ld      e,l
-        add     hl,hl
-        add     hl,de                   ; 24 * n
-        ld      de,mp_tiles
-        add     hl,de
-        ex      de,hl                   ; de = its planes
-        pop     bc
-        pop     af
-mp_pl_go:
-        bit     0,c
-        jr      z,mp_pl_draw
-        push    af                      ; the complement into mp_pix3
-        push    bc
-        ld      hl,mp_pix3
-        ld      b,24
-mp_cpl:
-        ld      a,(de)
-        cpl
-        ld      (hl),a
-        inc     de
-        inc     hl
-        djnz    mp_cpl
-        pop     bc
-        pop     af
-        ld      de,mp_pix3
-mp_pl_draw:
-        call    mp_scraddr
-        jp      mp_draw
-
-; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t
-; inverse) __smallc
-; A cell from 24 bytes: a plane (blue, red, green) of eight lines after another,
-; as plat_put_tile draws the map's pictures (the complement if
-; `inverse`).  Not cached: the icons are not in the map.
-        PUBLIC  _mp_planar
-_mp_planar:
-        ld      hl,2
-        add     hl,sp
-        ld      c,(hl)                  ; inverse (0 or 1)
-        inc     hl
-        inc     hl
-        ld      e,(hl)
-        inc     hl
-        ld      d,(hl)                  ; de = the planes
-        inc     hl
-        ld      a,(hl)                  ; row
-        inc     hl
-        inc     hl
-        ld      b,(hl)                  ; col
-        jr      mp_pl_go
-
-; void mp_tile1(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr,
-; uint8_t inverse) __smallc
-; 8 bytes of art in the colours of attr (swapped if `inverse`): the icons, the
-; bars.
-        PUBLIC  _mp_tile1
-_mp_tile1:
-        ld      hl,2
-        add     hl,sp
-        ld      a,(hl)
-        inc     hl
-        inc     hl
-        ld      c,(hl)
-        or      a
-        call    nz,mp_swap
-        ld      a,c
-        and     $3F                     ; the colours
-        ld      c,a
-        inc     hl
-        inc     hl
-        ld      e,(hl)
-        inc     hl
-        ld      d,(hl)
-        inc     hl
-        ld      a,(hl)
-        inc     hl
-        inc     hl
-        ld      b,(hl)
-        call    mp_forget
-        jr      mp_cell_nc
-
-; A map cell that already shows this picture is left alone: mp_cache has a word
-; for each cell of the map, its art address xor the inverse
-; flag (art addresses differ by 8 or more), or $FFFF if it shows something else.
-; a = row, b = col, c = inverse, de = art.  Carry if it is
-; as wanted; else the entry is updated.  Keeps a, b, c, de.
-mp_cached:
-        push    af
-        push    de
-        call    mp_entry
-        jr      c,mp_nocache
-        ld      a,e
-        xor     c
-        ld      e,a                     ; de = the word
-        ld      a,(hl)
-        cp      e
-        jr      nz,mp_miss
-        inc     hl
-        ld      a,(hl)
-        cp      d
-        jr      nz,mp_miss1
-        pop     de
-        pop     af
-        scf
-        ret
-mp_miss:
-        ld      (hl),e
-        inc     hl
-mp_miss1:
-        ld      (hl),d
-mp_nocache:
-        pop     de
-        pop     af
-        or      a
-        ret
-
-; hl = the cache entry of cell a = row, b = column; carry if the cell is not in
-; the map.  Keeps a, b, c, de.
-mp_entry:
-        push    af
-        push    de
-        sub     MAP_ROW
-        jr      c,mp_outside
-        cp      MAP_ROWS
-        jr      nc,mp_outside
-        ld      l,a
-        ld      h,0
-        add     hl,hl
-        add     hl,hl
-        add     hl,hl                   ; row * 8
-        ld      d,h
-        ld      e,l
-        add     hl,hl
-        add     hl,hl                   ; row * 32
-        add     hl,de                   ; row * 40
-        ld      e,b
-        ld      d,0
-        add     hl,de
-        add     hl,hl                   ; * 2
-        ld      de,mp_cache
-        add     hl,de
-        pop     de
-        pop     af
-        or      a
-        ret
-mp_outside:
-        pop     de
-        pop     af
-        scf
-        ret
-
-; The cell shows something the cache does not know: forget it.  Keeps a, b, c,
-; de.
-mp_forget:
-        call    mp_entry
-        ret     c
-        ld      (hl),$FF
-        inc     hl
-        ld      (hl),$FF
-        ret
-
-; Other drawing in a cell: the cache no longer applies.  a = row, b = col, c =
-; attribute, de = 8 bytes of art.
-mp_cell:
-        call    mp_forget
-mp_cell_nc:
-        ld      (mp_src),de
-        ld      d,a
-        ld      a,c
-        ld      (mp_attr),a
-        ld      a,d
-        call    mp_scraddr
-        call    mp_build
-        ld      de,mp_pix3
-        jp      mp_draw
-
-; The art at mp_src in the colours of mp_attr, as three planes of eight lines in
-; mp_pix3.
-mp_build:
-        ld      de,mp_pix3
-        ld      a,3
-mp_bd_pl:
-        ld      (mp_pn),a
-        ld      a,(mp_attr)
-        ld      b,a
-        and     1
-        ld      c,a                     ; the ink bit
-        ld      a,b
-        rrca
-        rrca
-        rrca
-        and     1
-        ld      b,a                     ; the paper bit
-        xor     c
-        neg
-        ld      c,a                     ; ink xor paper, a mask
-        ld      a,b
-        neg
-        ld      b,a                     ; paper, a mask
-        ld      hl,(mp_src)
-        REPT    8
-        ld      a,(hl)
-        inc     hl
-        and     c
-        xor     b
-        ld      (de),a
-        inc     de
-        ENDR
-        ld      hl,mp_attr
-        srl     (hl)                    ; the next plane's bits
-        ld      a,(mp_pn)
-        dec     a
-        jr      nz,mp_bd_pl
         ret
 
 ; void plat_text_attr(uint8_t col, uint8_t row, uint8_t n, uint8_t attr)
@@ -375,7 +131,6 @@ ta_cell:
         ld      a,(mp_ta + 2)
         ld      b,a
         ld      a,(mp_ta + 1)
-        call    mp_forget
         call    mp_scraddr
         ld      a,h
         or      $40
@@ -440,23 +195,6 @@ mp_or8:
         add     a,8
         ld      b,a
         ENDR
-        ret
-
-; c = the attribute with ink and paper swapped.  Uses a, b.
-mp_swap:
-        ld      a,c
-        and     7
-        add     a,a
-        add     a,a
-        add     a,a
-        ld      b,a                     ; the ink, as paper
-        ld      a,c
-        rrca
-        rrca
-        rrca
-        and     7                       ; the paper, as ink
-        or      b
-        ld      c,a
         ret
 
 ; void plat_put_bitmap(uint8_t col, uint8_t row, const uint8_t *art) __smallc
@@ -560,6 +298,7 @@ _plat_init:
         jr      nz,_plat_clear
         inc     a
         ld      (mp_up),a
+        call    mp_tile_init
         IFDEF   HAVE_SOUND
         call    snd_init
         ENDIF
@@ -581,12 +320,7 @@ mp_clear_lp:
         jr      nz,mp_clear_lp
         inc     b
         jr      nz,mp_clear_lp
-        ld      hl,mp_cache             ; and no cell shows what the cache says
-        ld      de,mp_cache + 1
-        ld      bc,40 * MAP_ROWS * 2 - 1
-        ld      (hl),$FF
-        ldir
-        ret
+        jp      _plat_map_forget
 
 ; uint8_t plat_key(void): the key pressed since the last call, or 0.  The
 ; library's in_Inkey gives the first key down (ASCII: shifted letters are
@@ -878,16 +612,14 @@ mp_cache: defs  40 * MAP_ROWS * 2
 
         SECTION code_user
 mp_up:   defb   0                       ; plat_init has run
-mp_attr: defb   0                       ; the cell's attribute (shifted a plane at a time by mp_build)
 mp_src:  defw   0                       ; the art being drawn
 mp_scr:  defw   0                       ; the cell's offset
 mp_clock: defw  0
 mp_last: defb   0                       ; the key plat_key last returned and that is still down
 mp_rep:  defw   0                       ; the frame it repeats at
 mp_ta:   defs   4                       ; plat_text_attr: the count, the row, the column and the attribute
-mp_pn:   defb   0                       ; the plane being built
 mp_g8:   defs   8                       ; plat_text_attr: the glyph read back
-mp_pix3: defs   24                      ; a cell's three planes as drawn
+mp_cellbuf: defs   24                      ; a cell's three planes as drawn
 ; The line pieces of the boxes' frames, pipes two pixels thick with rounded
 ; corners: 1 top left, 2 top right, 3 bottom left, 4 bottom
 ; right, 5 across, 6 down (codes the frames' strings in plat_config.h have,

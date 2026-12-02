@@ -24,6 +24,13 @@ TICKS = 'z88dk-ticks'
 Z88DK = os.environ.get('Z88DK', os.path.expanduser('~/z88dk'))
 os.environ.setdefault('ZCCCFG', os.path.join(Z88DK, 'lib', 'config'))
 LUA_MODEL = 'multi8.lua'
+# the tile engine's sources the placer links with (z88dk's libsrc), and what the game's crt gives them
+_T = os.path.join(Z88DK, 'libsrc', 'classic', 'tile')
+_M = os.path.join(Z88DK, 'libsrc', 'target', 'multi8', 'tile')
+TILE_LIB = [os.path.join(_T, f) for f in ('tile16_put_callee.asm', 'tile_backend_install.asm', 'tile_vars.asm', 'nat_art_table.asm',
+                                          'nat_define.asm', 'nat_flush.asm', 'nat_forget.asm', 'tile16_draw_art.asm', 'tile_draw_art_none.asm', 'tile_glyph_callee.asm', 'tile_glyph_font_callee.asm', 'tile_glyph_none.asm', 'tile_compose_planar3.asm')] + \
+           [os.path.join(_M, f) for f in ('multi8_tile_draw.asm', 'multi8_tile_backend.asm')] + \
+           [os.path.join(ROOT, 'test/multi8/tile_stubs.asm')]
 ROWS, COLS = 25, 40
 IDLE = 0x2F
 
@@ -33,14 +40,76 @@ HARNESS = '''        SECTION code_user
         org     $0100
         PUBLIC  _font_8x8_bbc_system, __port29_copy, _view_tile_art
         defc    _view_tile_art = art            ; picture n is at 8 * n from it (the placer only subtracts); the same address as the 1 bit art
-        EXTERN  _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init
+        EXTERN  mp_tiles, _mp_planar, _plat_text_attr, _plat_put_tile, _mp_tile1, _plat_put_overlay, _plat_put_bitmap, _plat_put, _plat_puts, _plat_clear, _plat_init, _plat_map_forget
 start:  ld      sp,$7000
         call    _plat_init
         ld      ix,cases
         call    tiles
         ld      ix,bcases
         call    btiles
+        ld      ix,pcases
+        call    ptiles
+        ld      ix,qcases
+        call    qtiles
         jp      ovdraw
+; a picture and then a sprite over it (what the game does for a cell: col, row, picture, attr, inverse, the sprite's art)
+qtiles: ld      a,(ix+0)
+        cp      255
+        ret     z
+        ld      h,0
+        ld      l,a
+        push    hl                      ; col
+        ld      l,(ix+1)
+        push    hl                      ; row
+        ld      l,(ix+2)
+        ld      h,(ix+3)
+        push    hl                      ; art
+        ld      l,(ix+4)
+        ld      h,0
+        push    hl                      ; attr
+        ld      l,(ix+5)
+        push    hl                      ; inverse
+        call    _plat_put_tile
+        ld      hl,10
+        add     hl,sp
+        ld      sp,hl
+        ld      l,(ix+0)
+        ld      h,0
+        push    hl
+        ld      l,(ix+1)
+        push    hl
+        ld      l,(ix+6)
+        ld      h,(ix+7)
+        push    hl
+        call    _plat_put_overlay
+        ld      hl,6
+        add     hl,sp
+        ld      sp,hl
+        ld      de,8
+        add     ix,de
+        jr      qtiles
+; cells from 24 bytes (the icons): col, row, the planes, inverse
+ptiles: ld      a,(ix+0)
+        cp      255
+        ret     z
+        ld      h,0
+        ld      l,a
+        push    hl                      ; col
+        ld      l,(ix+1)
+        push    hl                      ; row
+        ld      l,(ix+2)
+        ld      h,(ix+3)
+        push    hl                      ; planes
+        ld      l,(ix+4)
+        ld      h,0
+        push    hl                      ; inverse
+        call    _mp_planar
+        ld      hl,8
+        add     hl,sp
+        ld      sp,hl
+        ld      de,5
+        add     ix,de
+        jr      ptiles
 tiles:
 next:   ld      a,(ix+0)
         cp      255
@@ -155,10 +224,23 @@ textcalled:
         ld      de,5
         add     ix,de
         jr      nexttext
-tail:   ld      ix,cases2
+tail:   ld      hl,4
+        push    hl                      ; col
+        ld      hl,24
+        push    hl                      ; row
+        ld      hl,6
+        push    hl                      ; n
+        ld      hl,$22
+        push    hl                      ; attr: red on green
+        call    _plat_text_attr
+        ld      hl,8
+        add     hl,sp
+        ld      sp,hl
+        ld      ix,cases2
         call    tiles
+        call    _plat_map_forget         ; (text does not touch the engine's shadow: the game calls this when a popup closes)
         ld      ix,bcases2
-        call    btiles                   ; some tiles again: over text and a bitmap (drawn again), and one that is still there (skipped)
+        call    btiles                   ; some tiles again: over text and a bitmap (drawn again)
 textdone:
         call    _plat_clear             ; the screen is cleared ...
         ld      hl,2
@@ -205,6 +287,10 @@ bcases2:
         BCASES2
 bcases:
         BCASES
+pcases:
+        PCASES
+qcases:
+        QCASES
 cases2:
         CASES2
 cases:
@@ -305,11 +391,17 @@ def main():
     # again later: over the text and the bitmap (drawn), the same (skipped), inverted, another picture, and a neighbour
     baked2 = [(6, 13, 7, 0), (0, 15, 9, 1), (0, 15, 9, 1), (6, 13, 7, 0), (6, 13, 7, 1), (6, 13, 8, 1), (6, 13, 8, 1), (7, 13, 8, 1),
               (6, 13, 8, 0), (25, 21, 31, 0), (22, 3, 300, 0), (22, 3, 300 - 256, 0)]      # pictures that differ in the high byte of the art address
+    # cells from 24 bytes (mp_planar: the icons, in rows 1 and 2, above the map): plain and inverse, and a cell drawn again with another picture
+    planar = [(10, 1, 3, 0), (11, 1, 77, 1), (10, 2, 200, 0), (11, 2, NPIC - 1, 1), (10, 1, 4, 1), (10, 1, 4, 1), (11, 1, 77, 0)]
+    pc = ''.join(f'        defb {c},{r}\n        defw mp_tiles+{n * 24}\n        defb {iv}\n' for c, r, n, iv in planar) + '        defb 255\n'
     # sprite pixels over cells: two baked ones (one inverted), a cell with nothing drawn, and one overlaid twice
-    overlays = [(25, 21, 3), (26, 21, 7), (30, 22, 11), (31, 22, 12), (31, 22, 13), (27, 21, 5)]
+    # a picture and a sprite over it, straight after: plain, and the cursor (which the shadow does not know)
+    pairs = [(28, 20, 40, 0, 9), (29, 20, 41, 1, 10), (29, 20, 41, 1, 11)]
+    qc = ''.join(f'        defb {c},{r}\n        defw _view_tile_art+{n * 8}\n        defb 0,{iv}\n        defw art+{a * 8}\n' for c, r, n, iv, a in pairs) + '        defb 255\n'
+    overlays = [(25, 21, 3), (30, 22, 11), (31, 22, 12), (31, 22, 13), (27, 21, 5)]
     ov = ''.join(f'        defb {c},{r}\n        defw art+{a * 8}\n' for c, r, a in overlays) + '        defb 255\n'
     bk = lambda cs: ''.join(f'        defb {c},{r}\n        defw _view_tile_art+{n * 8}\n        defb 0,{iv}\n' for c, r, n, iv in cs) + '        defb 255\n'
-    src = HARNESS.replace('CELLREC', str(CELLREC)).replace('        CASES2\n', c2).replace('        OVERLAYS\n', ov).replace('        BCASES2\n', bk(baked2)).replace('        BCASES\n', bk(baked)).replace('        BITMAPS\n', bspec).replace('        TEXTS\n', tspec)
+    src = HARNESS.replace('CELLREC', str(CELLREC)).replace('        CASES2\n', c2).replace('        OVERLAYS\n', ov).replace('        BCASES2\n', bk(baked2)).replace('        BCASES\n', bk(baked)).replace('        PCASES\n', pc).replace('        QCASES\n', qc).replace('        BITMAPS\n', bspec).replace('        TEXTS\n', tspec)
     src = instrument(src, snapshot=True)
     for col, row, a, attr, inv in spec:
         src += f'        defb {col},{row}\n        defw art+{a * 8}\n        defb {attr},{inv}\n'
@@ -345,6 +437,14 @@ def main():
         cell(col, row, art[a], attr, inv)
     for col, row, n, inv in baked:
         bake(col, row, n, inv)
+    for col, row, n, inv in planar:
+        bake(col, row, n, inv)
+    for col, row, n, inv, a in pairs:                           # the picture, then the sprite's pixels or'ed into each plane
+        bake(col, row, n, inv)
+        for p in range(3):
+            for r_ in range(8):
+                for half, px in enumerate(double(art[a][r_])):
+                    model[p][row * 640 + r_ * 80 + col * 2 + half] |= px
     for col, row, a in overlays:                                # white where set: or into each plane
         for p in range(3):
             for r in range(8):
@@ -361,6 +461,8 @@ def main():
             col += 1
     for col, row, ch in chars:
         cell(col, row, glyph(ch), 7, 0)
+    for i in range(6):                                          # plat_text_attr: six cells of the date line recoloured (read back from the blue plane)
+        cell(4 + i, 24, glyph('JAN 1902  FUNDS $20000  POP 12345'[4 + i]), 0x22, 0)
     for col, row, a, attr, inv in cases2:
         cell(col, row, art[a], attr, inv)
     for col, row, n, inv in baked2:
@@ -372,7 +474,8 @@ def main():
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(blob)
         out = subprocess.run([Z80ASM, '-b', '-m', '-I' + ROOT, '-oh.bin', 'h.asm',
-                              os.environ.get('MP_ASM', os.path.join(ROOT, 'target/multi8/plat_multi8.asm'))],
+                              os.environ.get('MP_ASM', os.path.join(ROOT, 'target/multi8/plat_multi8.asm'))] +
+                             TILE_LIB,
                              cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)
@@ -556,7 +659,7 @@ def minirow_art_test():
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(bytes(345 * 24))
         out = subprocess.run([Z80ASM, '-b', '-m', '-DHAVE_MINIMAP_ART', '-I' + ROOT, '-oh.bin', 'h.asm',
-                              os.path.join(ROOT, 'target/multi8/plat_multi8.asm')], cwd=tmp, capture_output=True, text=True)
+                              os.path.join(ROOT, 'target/multi8/plat_multi8.asm')] + TILE_LIB, cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)
             print('FAIL  the art mini map row test does not assemble')
@@ -612,7 +715,7 @@ def minirow_test():
         open(os.path.join(tmp, 'font.bin'), 'wb').write(bytes(96 * 8))
         os.makedirs(os.path.join(tmp, 'build', 'common'))
         open(os.path.join(tmp, 'build', 'common', 'tiles_640x200_3bpp.bin'), 'wb').write(bytes(345 * 24))
-        out = subprocess.run([Z80ASM, '-b', '-m', '-I' + ROOT, '-oh.bin', 'h.asm', os.path.join(ROOT, 'target/multi8/plat_multi8.asm')],
+        out = subprocess.run([Z80ASM, '-b', '-m', '-I' + ROOT, '-oh.bin', 'h.asm', os.path.join(ROOT, 'target/multi8/plat_multi8.asm')] + TILE_LIB,
                              cwd=tmp, capture_output=True, text=True)
         if out.returncode or out.stderr.strip():
             print(out.stdout + out.stderr)

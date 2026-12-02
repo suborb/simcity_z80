@@ -1,11 +1,11 @@
-; The sprite placer (HAVE_SPRITE_OVERLAY): sprites are drawn only while the city shows.  cptr and daddr are plat_mz800.asm's.
+; The sprite placer (HAVE_SPRITE_OVERLAY): sprites are drawn only while the city shows.  mp_forget and daddr are plat_mz800.asm's.
         SECTION code_driver
         PUBLIC  _plat_put_overlay
-        EXTERN  cptr
+        EXTERN  mp_forget
         EXTERN  daddr
         EXTERN  abuf
         EXTERN  copy8rev
-; void plat_put_overlay(uint8_t col, uint8_t row, const uint8_t *art) __smallc: the art's set pixels go red (pen 3) over the cell, which the cache then forgets.
+; void plat_put_overlay(uint8_t col, uint8_t row, const uint8_t *art) __smallc: the art's set pixels go red (pen 3) over the cell, which the shadow then forgets.
 ; One OR-format write ($CC = $43) sets the bits in both planes.
 _plat_put_overlay:
         ld      hl,2
@@ -22,8 +22,8 @@ _plat_put_overlay:
         ex      de,hl
         call    copy8rev                ; the art, where the video RAM being paged in does not hide it, bit reversed
         pop     bc
-        call    cptr
-        ld      (hl),$ff
+        ld      a,c
+        call    mp_forget
         call    daddr
         ld      de,abuf
         in      a,($e0)                 ; the video RAM in

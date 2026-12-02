@@ -7,6 +7,7 @@
 #define NO_QUIT                         /* the menu has no QUIT */
 
 #define HAVE_TILES
+#define HAVE_TILE_SHADOW        /* the map's cells are the tile engine's (plat_map_forget) */
 #define HAVE_BITMAP
 #define HAVE_POPUP_MENU     /* shared box + message selector over the bitmap */
 #define HAVE_SOUND          /* the Atari ST game's effects on the SN76489 (target/pasopia7/plat_sound.asm) */

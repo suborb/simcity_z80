@@ -339,6 +339,15 @@ extern void     plat_bar(uint8_t col, uint8_t row, uint8_t cells, uint8_t fill, 
 extern void     plat_demand(uint8_t col, uint8_t row, char name, int8_t level);
 #endif
 
+#ifdef HAVE_TILE_SHADOW
+/* plat_map_forget(): the platform keeps a shadow of what each cell of the map shows (z88dk's tile engine), so that a cell that has not changed is not
+   drawn again; this forgets it, so the next pass over the map draws every cell. Called when something else was drawn over the map (a popup closes);
+   text and icons are drawn at the screen's cells and do not touch the shadow. */
+extern void     plat_map_forget(void);
+#else
+#define plat_map_forget() ((void)0)
+#endif
+
 #ifdef HAVE_CLEAR_MAP
 /* plat_clear_map() clears what is below the status panel (as much of the screen as a native mini map's 144 pixel rows need)
    and the platform's idea of what is in the map's cells, but not the panel: opening a mini map does not redraw it. */
