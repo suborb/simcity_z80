@@ -13,9 +13,6 @@
 ;   TG_BYTES           the bytes of a cell: 24 (three planes of eight lines),
 ;                      32 (eight lines of four bytes) or 16 (eight lines of two)
 ;   TG_MASK            what complements a byte of a cell ($FF; $77 for nibbles)
-;   TG_XTABLE          (optional) 1 if the cursor's cell is the picture with each
-;                      byte xor a byte of the table mp_xor (a byte a picture) and
-;                      not with TG_MASK: the PC-8001mkII swaps a picture's two pens
 ;   TG_PLANAR          (optional, default 1) 0 if the target has no cells made up
 ;                      of 24 bytes of planes (no mp_draw, mp_pl_go, _mp_planar)
 ;   TG_PENS            (optional) 1 if an attribute is two pens, ink in bits 0-1
@@ -40,9 +37,6 @@
 ; (TG_BYTES bytes; with TG_EXPAND also mp_cellbuf2).
         IFNDEF  TG_PLANAR
         defc    TG_PLANAR = 1
-        ENDIF
-        IFNDEF  TG_XTABLE
-        defc    TG_XTABLE = 0
         ENDIF
         IFNDEF  TG_PENS
         defc    TG_PENS = 0
@@ -117,14 +111,6 @@ mp_td_inv:
         res     7,d
         ld      h,d
         ld      l,e
-        IF      TG_XTABLE
-        push    hl
-        ld      de,mp_xor
-        add     hl,de
-        ld      a,(hl)
-        ld      (mp_cpl_x + 1),a        ; this picture's swap
-        pop     hl
-        ENDIF
         IF      TG_BYTES == 24
         add     hl,hl
         add     hl,hl
@@ -246,12 +232,7 @@ mp_cpl:
         ld      b,TG_BYTES
 mp_cpl_lp:
         ld      a,(de)
-        IF      TG_XTABLE
-mp_cpl_x:
-        xor     0
-        ELSE
         xor     TG_MASK
-        ENDIF
         ld      (hl),a
         inc     de
         inc     hl

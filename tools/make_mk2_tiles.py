@@ -2,7 +2,7 @@
 """The PC-8001mkII's map pictures for z88dk's tile engine (TILE_FMT_CHUNKY2): the 345 pictures of the engine, drawn from the Amstrad CPC game's art
 (assets/cpc_tiles.bin, four pens a pixel, see tools/extract_cpc_tiles.py) as 16 bytes each, 8 rows of 2 bytes, four pixels a byte (the pen in two bits,
 the left pixel in the top bits).  The machine's pens show blue (0), magenta (1), cyan (2) and yellow (3); each class of picture has its own map from the
-CPC's four pens (grey ground, black lines, red, white) to them (PALETTES).  Then, for each picture, the byte the cursor xors into it.
+CPC's four pens (grey ground, black lines, red, white) to them (PALETTES).  The cursor xors every pen with 3 (blue <-> yellow, magenta <-> cyan): the placer's TG_MASK.
   usage: tools/make_mk2_tiles.py OUTFILE [--sheet FILE.png]        (from the repository root)
 """
 import argparse, os, sys
@@ -37,7 +37,6 @@ PALETTES = {
     'port':        (Y, B, C, C),
     'airport':     (Y, B, C, C),
 }
-CURSOR = 0xFF                       # every pen xor 3: blue <-> yellow, magenta <-> cyan
 PICS = 94 + 251
 
 
@@ -65,8 +64,8 @@ def main():
     a = ap.parse_args()
     table = open(os.path.join(ROOT, 'assets', 'cpc_tiles.bin'), 'rb').read()
     tiles = b''.join(baked(n, table) for n in range(PICS))
-    open(a.out, 'wb').write(tiles + bytes([CURSOR]) * PICS)
-    print(a.out, len(tiles) + PICS, 'bytes')
+    open(a.out, 'wb').write(tiles)
+    print(a.out, len(tiles), 'bytes')
     if a.sheet:
         from PIL import Image
         rgb = [(0, 0, 255), (255, 0, 255), (0, 255, 255), (255, 255, 0)]

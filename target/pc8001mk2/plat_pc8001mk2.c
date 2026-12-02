@@ -1,6 +1,7 @@
 /* NEC PC-8001mkII platform: the 320x200 bitmap (plat_pc8001mk2.asm draws the cells and the text), the keyboard matrix and the frame count, both polled (no interrupts are used). */
 #include <stdint.h>
 #include "platform.h"
+#include <tile.h>
 
 extern void pc_mode_bitmap(void);
 extern void mp_tile_init(void);                 /* the engine and the pictures (the tile glue, plat_pc8001mk2.asm) */
@@ -19,33 +20,40 @@ void plat_exit(void) { }
 void plat_flush(void) { }
 
 
-/* The tool icons: 16x16 pictures of four cells (the art, then each cell's colour byte); the one selected is inverted, a tool there is no money for is thinned to a checkerboard. */
+/* The tool icons: 16x16 pictures of four cells of 16 bytes (z88dk's CHUNKY2), then each icon's face as a byte of four pixels; the one selected is complemented (every pen xor 3),
+   a tool there is no money for is thinned to a checkerboard of its face. */
 #define NUM_ICONS 14
 extern const uint8_t mk_icons[];
+#define MAP_ROW 6                              /* the engine's origin (plat_pc8001mk2.asm): a row above the map is a large y */
 static uint16_t afford = 0xFFFF;
 
 void plat_afford(uint16_t mask) { afford = mask; }
 
 void plat_icons(uint8_t selected)
 {
-    uint8_t i, r, c, k, cell, state;
+    uint8_t i, r, c, k, state, face;
     const uint8_t *art;
-    uint8_t thin[8];
+    uint8_t thin[16];
 
     for (i = 0; i < NUM_ICONS; ++i) {
         state = (uint8_t)(0xF0 | (i == selected) | (((afford >> i) & 1) << 1));
         if (mp_istate[i] == state)
             continue;
+        face = mk_icons[NUM_ICONS * 64 + i];
         for (r = 0; r < 2; ++r)
             for (c = 0; c < 2; ++c) {
-                cell = (uint8_t)(i * 4 + r * 2 + c);
-                art = mk_icons + cell * 8;
-                if (!((afford >> i) & 1)) {
-                    for (k = 0; k < 8; ++k)
-                        thin[k] = art[k] & ((k & 1) ? 0xAA : 0x55);
+                art = mk_icons + (i * 4 + r * 2 + c) * 16;
+                if (i == selected || !((afford >> i) & 1)) {
+                    for (k = 0; k < 16; ++k) {
+                        uint8_t m = ((k >> 1) & 1) ? 0x33 : 0xCC;       /* every other pixel */
+                        uint8_t b = art[k];
+                        if (!((afford >> i) & 1))
+                            b = (uint8_t)((b & m) | (face & ~m));
+                        thin[k] = (i == selected) ? (uint8_t)~b : b;
+                    }
                     art = thin;
                 }
-                plat_put_tile((uint8_t)(i * 2 + c), (uint8_t)(1 + r), art, mk_icons[NUM_ICONS * 32 + cell], i == selected);
+                tile16_draw_art((uint8_t)(i * 2 + c), (uint8_t)(1 + r - MAP_ROW), art);
             }
         mp_istate[i] = state;
     }

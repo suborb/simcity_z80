@@ -185,22 +185,20 @@ _gv_fill:
         defc    MAP_ROWS = 19
         defc    PICS = 345                      ; the map's pictures (tools/make_mk2_tiles.py)
 
-; The baked map pictures: 16 bytes each, then the byte that swaps the pens of each
+; The baked map pictures, 16 bytes each (the cursor xors every pen with 3: TG_MASK)
         SECTION rodata_user
 mp_tiles:
         BINARY  "build/pc8001mk2/tiles2.bin"
-        defc    mp_xor = mp_tiles + PICS * 16
 
         SECTION code_user
 
 ; The placer routines for z88dk's tile engine are target/common/tile_glue.inc's.
         defc    TG_BYTES = 16
         defc    TG_MASK = $FF
-        defc    TG_XTABLE = 1
-        defc    TG_PLANAR = 0
         defc    TG_PENS = 1
         defc    TG_PENXOR = $0A
         defc    TG_ANYART = 1
+        defc    TG_PLANAR = 0
         defc    TG_PLANES = 0
         defc    TG_ICONS = 1
         defc    TG_POLL = 0
@@ -365,8 +363,8 @@ box:    defb    $00,$00,$00,$0F,$1F,$18,$18,$18
         defb    $18,$18,$18,$18,$18,$18,$18,$18
 font:   BINARY  "assets/font_8x8_bbc_system.bin"
         PUBLIC  _mk_icons
-_mk_icons:                              ; the 14 tool icons: 4 cells of 8 bytes each, then the 56 colour bytes (tools/make_mk2_assets.py)
-        BINARY  "assets/icons_mk2.bin"
+_mk_icons:                              ; the 14 tool icons: 4 cells of 16 bytes each, then each one's face (tools/make_mk2_icons.py)
+        BINARY  "build/pc8001mk2/icons2.bin"
 blank:  defs    8
 ; each bit of a byte doubled: byte -> two bytes, the pixels of the left four bits then the right four (11 for a set bit)
         PUBLIC  dbl

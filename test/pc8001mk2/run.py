@@ -17,19 +17,19 @@ MODEL = os.path.join(Z88DK, 'lib', 'ticks', 'memory', 'pc8001.lua')
 _T = os.path.join(Z88DK, 'libsrc', 'classic', 'tile')
 _P = os.path.join(Z88DK, 'libsrc', 'target', 'pc8001', 'tile')
 TILE_LIB = [os.path.join(_T, f) for f in ('tile16_put_callee.asm', 'tile_backend_install.asm', 'tile_vars.asm', 'nat_art_table.asm', 'nat_define.asm', 'nat_flush.asm',
-                                          'nat_forget.asm', 'tile_run_draw.asm', 'tile16_draw_art.asm', 'tile_glyph_callee.asm', 'tile_glyph_font_callee.asm',
+                                          'nat_forget.asm', 'tile_run_draw.asm', 'tile16_draw_art.asm', 'tile16_draw_art_callee.asm', 'tile_glyph_callee.asm', 'tile_glyph_font_callee.asm',
                                           'tile_compose_chunky2.asm')] + \
            [os.path.join(_P, f) for f in ('pc8001_tile_draw.asm', 'pc8001_tile_backend.asm')] + [os.path.join(ROOT, 'test/pc8001mk2/tile_stubs.asm')]
 COLS, ROWS, MAP_ROW = 40, 25, 6
 PICS = 345
 M = 1000000
-PUT_TILE, PUT, PUTS, OVERLAY, FORGET, CLEAR = range(6)
+PUT_TILE, PUT, PUTS, OVERLAY, FORGET, CLEAR, PLANAR = range(7)
 
 HARNESS = '''        SECTION code_user
         org     $0100
         PUBLIC  _view_tile_art
         defc    _view_tile_art = view_art       ; picture n is at 8 * n from it (the placer only subtracts)
-        EXTERN  _pc_mode_bitmap, _mp_tile_init, _plat_put_tile, _plat_put, _plat_puts, _plat_clear, _plat_map_forget, _plat_put_overlay
+        EXTERN  _pc_mode_bitmap, _mp_tile_init, _plat_put_tile, _plat_put, _plat_puts, _plat_clear, _plat_map_forget, _plat_put_overlay, _tile16_draw_art_callee
 start:  ld      sp,$7000
         call    _pc_mode_bitmap
         call    _mp_tile_init
@@ -37,7 +37,9 @@ start:  ld      sp,$7000
         ld      ix,script
 next:   ld      a,(ix+0)
         cp      255
-        jr      z,done
+        jp      z,done
+        cp      6
+        jp      z,planar
         or      a
         jr      z,tile
         dec     a
@@ -76,6 +78,16 @@ pop3:   ld      hl,6
         add     hl,sp
         ld      sp,hl
         jr      step
+planar: ld      h,0                     ; a cell of 16 bytes by the library's direct put: col, y from the origin (row 6), the cell
+        ld      l,(ix+1)
+        push    hl
+        ld      l,(ix+2)
+        push    hl
+        ld      l,(ix+3)
+        ld      h,(ix+4)
+        push    hl
+        call    _tile16_draw_art_callee
+        jp      step
 tile:   ld      h,0
         ld      l,(ix+1)
         push    hl                      ; col
@@ -95,7 +107,7 @@ tile:   ld      h,0
         ld      sp,hl
 step:   ld      de,7
         add     ix,de
-        jr      next
+        jp      next
 done:   ld      a,1
         ld      (finished),a
 fin:    jr      fin
@@ -125,9 +137,9 @@ def attr_of(n):
 
 
 def picture(n, inverse):
-    """the cell of picture n: its 16 bytes in build/pc8001mk2/tiles2.bin, each xor its swap byte for the cursor"""
+    """the cell of picture n: its 16 bytes in build/pc8001mk2/tiles2.bin, each xor $FF (every pen xor 3) for the cursor"""
     t = bytearray(TILES[16 * n:16 * n + 16])
-    return bytearray(b ^ TILES[345 * 16 + n] for b in t) if inverse else t
+    return bytearray(b ^ 0xFF for b in t) if inverse else t
 
 
 def expand(bits, attr, inverse=False):
@@ -151,6 +163,7 @@ def main():
     model = bytearray(16000)
     extra = [bytes(rng.randrange(256) for _ in range(8)) for _ in range(40)]
     strings = []
+    cells16 = [bytes(rng.randrange(256) for _ in range(16)) for _ in range(20)]
 
     def put_cell(col, row, cell):
         for r in range(8):
@@ -202,6 +215,11 @@ def main():
     # art that is not one of the pictures, in every pen pair, plain and inverted
     for k in range(64):
         made(k % COLS, 3 + k // COLS, k % len(extra), k % 16, rng.randrange(2))
+    # cells of 16 bytes anywhere (the icons: rows 1 and 2, above the map) by the library's direct put, which does not touch the engine's shadow
+    for k in range(20):
+        row = (1, 2, 16, 17)[k % 4]
+        script.append((PLANAR, k, (row - 6) & 255, f'cells+{16 * k}', 0, 0))
+        put_cell(k, row, cells16[k])
     # text, a character, the frame pieces and a blank code
     text(0, 0, 'SIMCITY'), text(0, 24, 'JAN 1902  FUNDS $20000  POP 12345'), text(30, 5, 'RIGHT EDGE'), text(10, 12, 'abcdefghijklmnopqrstuvwxyz{|}~')
     for i in range(1, 7):
@@ -229,7 +247,7 @@ def main():
     script.append((FORGET, 0, 0, '0', 0, 0))
     tile(12, 10, 21, 0)
 
-    src = HARNESS.replace('EXTRA\n', ''.join('        defb ' + ','.join(map(str, a)) + '\n' for a in extra))
+    src = HARNESS.replace('EXTRA\n', ''.join('        defb ' + ','.join(map(str, a)) + '\n' for a in extra) + 'cells:\n' + ''.join('        defb ' + ','.join(map(str, a)) + '\n' for a in cells16))
     src = src.replace('STRINGS\n', ''.join(f's{i}:     defm "{s}"\n        defb 0\n' for i, s in enumerate(strings)))
     src = src.replace('SCRIPT\n', ''.join(f'        defb {k},{c},{r}\n        defw {w}\n        defb {a},{i}\n' for k, c, r, w, a, i in script) + '        defb 255\n')
     with tempfile.TemporaryDirectory() as tmp:
