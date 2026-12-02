@@ -1,13 +1,13 @@
-; The sprite placer (HAVE_SPRITE_OVERLAY), with ui/sprites.c: the sprites are only drawn while the city is shown.  cptr and daddr are the placer's (plat_pc8001mk2.asm).
+; The sprite placer (HAVE_SPRITE_OVERLAY), with ui/sprites.c: the sprites are only drawn while the city is shown.  mp_forget (the tile glue's) and daddr are the placer's (plat_pc8001mk2.asm).
         SECTION code_user
         PUBLIC  _plat_put_overlay
-        EXTERN  cptr
+        EXTERN  mp_forget
         EXTERN  daddr
         EXTERN  _gv_buf
         EXTERN  dbl
         EXTERN  gv_cell_sprite
 ; void plat_put_overlay(uint8_t col, uint8_t row, const uint8_t *art) __smallc: the pixels set in the art (a sprite) go magenta (pen 1 here: 01 for a pixel) over what the cell shows (gv_cell_sprite: a pixel set in the mask becomes 01), which the
-; cache then forgets
+; shadow then forgets
 _plat_put_overlay:
         ld      hl,2
         add     hl,sp
@@ -20,8 +20,8 @@ _plat_put_overlay:
         inc     hl
         ld      b,(hl)                  ; the column
         push    de
-        call    cptr
-        ld      (hl),$ff
+        ld      a,c
+        call    mp_forget               ; the engine's shadow no longer says what the cell shows
         call    daddr
         pop     de
         push    hl

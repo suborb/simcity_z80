@@ -47,7 +47,7 @@ Z88_PLATFORM = target/z88/plat_z88.c target/z88/plat_z88.asm target/z88/fgets_co
 
 # Everything a build depends on.
 DEPS = Makefile $(wildcard ui/*.c ui/*.h ui/*.asm engine/*.asm engine/*.inc engine/*.h platform/common/*.asm \
-         platform/console/*.[chai]* target/*/*.[chai]* target/*/*.inc) assets/map_art.bin assets/map_art_aq.bin assets/map_art_mk2.bin assets/icons_mk2.bin assets/udgs.bin assets/icons.bin assets/icons_spec.bin assets/cpc_icons.bin assets/st_sounds.bin
+         platform/console/*.[chai]* target/*/*.[chai]* target/*/*.inc) assets/map_art.bin assets/map_art_aq.bin assets/map_art_mk2.bin assets/map_attrs_mk2.bin assets/icons_mk2.bin assets/udgs.bin assets/icons.bin assets/icons_spec.bin assets/cpc_icons.bin assets/st_sounds.bin
 
 AQPLUS = build/aqplus/simcity.aqx
 NC200  = build/nc200/simcity.img
@@ -394,7 +394,10 @@ PC8001MK2_PLATFORM = target/pc8001mk2/plat_pc8001mk2.c target/pc8001mk2/plat_pc8
 build/pc8001mk2/dbl.bin: tools/make_dbl_table.py
 	@mkdir -p $(@D)
 	python3 tools/make_dbl_table.py $@
-$(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin
+build/pc8001mk2/tiles2.bin: tools/make_mk2_tiles.py assets/map_art_mk2.bin
+	@mkdir -p $(@D)
+	python3 tools/make_mk2_tiles.py $@
+$(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin build/pc8001mk2/tiles2.bin target/common/tile_glue.inc
 	@mkdir -p $(@D)
 	$(ZCC) +pc8001 -subtype=disk -create-app $(COMMON) -pragma-include:target/pc8001mk2/zpragma.inc -Itarget/pc8001mk2 -Ca-Itarget/pc8001mk2 \
 	    -DTARGET_PC8001MK2 -Ca-DTARGET_PC8001MK2 -Ca-DHAVE_MINIMAP_SQUARE -Ca-DFMT_WIDTH=40 $(GAME) $(ENTROPY) $(MENU) $(NOSOUND) $(FIELDS) $(MMNATIVE) $(PC8001MK2_PLATFORM) -o $(@D)/simcity
