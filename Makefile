@@ -394,7 +394,7 @@ PC8001MK2_PLATFORM = target/pc8001mk2/plat_pc8001mk2.c target/pc8001mk2/plat_pc8
 build/pc8001mk2/dbl.bin: tools/make_dbl_table.py
 	@mkdir -p $(@D)
 	python3 tools/make_dbl_table.py $@
-build/pc8001mk2/tiles2.bin: tools/make_mk2_tiles.py assets/map_art_mk2.bin
+build/pc8001mk2/tiles2.bin: tools/make_mk2_tiles.py tools/extract_cpc_tiles.py assets/cpc_tiles.bin
 	@mkdir -p $(@D)
 	python3 tools/make_mk2_tiles.py $@
 $(PC8001MK2): $(DEPS) build/pc8001mk2/dbl.bin build/pc8001mk2/tiles2.bin target/common/tile_glue.inc

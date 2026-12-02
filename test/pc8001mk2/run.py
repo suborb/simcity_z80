@@ -110,6 +110,11 @@ SCRIPT
 '''
 
 ART = open(os.path.join(ROOT, 'assets', 'map_art_mk2.bin'), 'rb').read()
+_TILES = os.path.join(ROOT, 'build', 'pc8001mk2', 'tiles2.bin')
+if not os.path.exists(_TILES):
+    os.makedirs(os.path.dirname(_TILES), exist_ok=True)
+    subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'make_mk2_tiles.py'), _TILES], check=True, capture_output=True)
+TILES = open(_TILES, 'rb').read()
 FONT = open(os.path.join(ROOT, 'assets', 'font_8x8_bbc_system.bin'), 'rb').read()
 BOX = [bytes(r) for r in ([0, 0, 0, 0x0F, 0x1F, 0x18, 0x18, 0x18], [0, 0, 0, 0xF0, 0xF8, 0x18, 0x18, 0x18], [0x18, 0x18, 0x18, 0x1F, 0x0F, 0, 0, 0],
                           [0x18, 0x18, 0x18, 0xF8, 0xF0, 0, 0, 0], [0, 0, 0, 0xFF, 0xFF, 0, 0, 0], [0x18] * 8)]
@@ -117,6 +122,12 @@ BOX = [bytes(r) for r in ([0, 0, 0, 0x0F, 0x1F, 0x18, 0x18, 0x18], [0, 0, 0, 0xF
 
 def attr_of(n):
     return ART[2760 + n] if n < 94 else ART[2854 + n - 94]
+
+
+def picture(n, inverse):
+    """the cell of picture n: its 16 bytes in build/pc8001mk2/tiles2.bin, each xor its swap byte for the cursor"""
+    t = bytearray(TILES[16 * n:16 * n + 16])
+    return bytearray(b ^ TILES[345 * 16 + n] for b in t) if inverse else t
 
 
 def expand(bits, attr, inverse=False):
@@ -150,7 +161,7 @@ def main():
 
     def tile(col, row, n, inverse):
         script.append((PUT_TILE, col, row, f'view_art+{8 * n}', attr_of(n), inverse))
-        put_cell(col, row, expand(ART[8 * n:8 * n + 8], attr_of(n), inverse))
+        put_cell(col, row, picture(n, inverse))
 
     def made(col, row, k, attr, inverse):
         script.append((PUT_TILE, col, row, f'extra+{8 * k}', attr, inverse))
