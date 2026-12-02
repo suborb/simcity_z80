@@ -3,10 +3,10 @@
         PUBLIC  _plat_put_overlay
         EXTERN  mp_forget
         EXTERN  daddr
-        EXTERN  _gv_buf
+        EXTERN  _mp_buf
         EXTERN  dbl
-        EXTERN  gv_cell_sprite
-; void plat_put_overlay(uint8_t col, uint8_t row, const uint8_t *art) __smallc: the pixels set in the art (a sprite) go magenta (pen 1 here: 01 for a pixel) over what the cell shows (gv_cell_sprite: a pixel set in the mask becomes 01), which the
+        EXTERN  mp_cell_sprite
+; void plat_put_overlay(uint8_t col, uint8_t row, const uint8_t *art) __smallc: the pixels set in the art (a sprite) go magenta (pen 1 here: 01 for a pixel) over what the cell shows (mp_cell_sprite: a pixel set in the mask becomes 01), which the
 ; shadow then forgets
 _plat_put_overlay:
         ld      hl,2
@@ -26,7 +26,7 @@ _plat_put_overlay:
         pop     de
         push    hl
         ex      de,hl                   ; hl = the art
-        ld      de,_gv_buf
+        ld      de,_mp_buf
         ld      b,8
 po_l:   ld      a,(hl)
         inc     hl
@@ -48,4 +48,4 @@ po_l:   ld      a,(hl)
         pop     hl
         djnz    po_l
         pop     hl
-        jp      gv_cell_sprite
+        jp      mp_cell_sprite

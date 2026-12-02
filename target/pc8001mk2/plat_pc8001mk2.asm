@@ -1,34 +1,34 @@
 ; NEC PC-8001mkII: the 320x200 mode of one plane, 4 pixels a byte (2 bits a pixel), used as 40 x 25 cells of 8x8 pixels.
 ; The plane is at $8000 ($5C selects it, $5F gives main memory back), 80 bytes a pixel row, 640 a cell row, a cell 2 bytes wide.  z88dk's tile engine draws the map and the text
 ; (libsrc/target/pc8001/tile/: a tile is TILE_FMT_CHUNKY2, 8 rows of 2 bytes, the pen in two bits, the left pixel in the top bits); its code and the cell buffer are in code_driver, below
-; $8000, like the few routines here that page the plane in (gv_*): everything else works in main memory and hands them 16 bytes (a cell) or a run to copy.  Interrupts stay off.
+; $8000, like the few routines here that page the plane in (mp_*): everything else works in main memory and hands them 16 bytes (a cell) or a run to copy.  Interrupts stay off.
 ; The pixel value is the pen: the set at $31 bit 2 = 1 is blue, magenta, cyan (pens 0 to 2) and pen 3 is the colour of $31 bits 7-5, here yellow.  The game's art is the PC-6001mkII's,
 ; four logical pens (0 green, 1 yellow, 2 blue, 3 red) that a cell has an ink and a paper of, one byte, ink in bits 0-1 and paper in bits 2-3 (tools/make_mk2_assets.py).  The physical
 ; pen is (logical + 2) & 3, which is logical xor 2: green to cyan, yellow to yellow, blue to blue, red to magenta.  The map's pictures are baked with their pens (tools/make_mk2_tiles.py,
 ; and the byte that swaps each one's ink and paper, the cursor's), what is made up as it is drawn (the icons, the bars, the text) is a glyph of the library with the pens as its attribute.
 ; The engine's shadow, mp_cache, remembers what each cell of the map shows; text and glyphs never touch it, plat_map_forget says that the map is no longer as drawn.
         SECTION code_driver
-        PUBLIC  _gv_buf
-        PUBLIC  _gv_cell_write
-        PUBLIC  _gv_cell_read
-        PUBLIC  _gv_cell_or
-        PUBLIC  _gv_write
-        PUBLIC  _gv_fill
-        PUBLIC  gv_cell_write
-        PUBLIC  gv_cell_or
+        PUBLIC  _mp_buf
+        PUBLIC  _mp_cell_write
+        PUBLIC  _mp_cell_read
+        PUBLIC  _mp_cell_or
+        PUBLIC  _mp_write
+        PUBLIC  _mp_fill
+        PUBLIC  mp_cell_write
+        PUBLIC  mp_cell_or
 
-; The cell buffer: 8 rows of 2 bytes.  (It is the largest thing the placers hand over: the mini map's rows use gv_rowbuf.)
-_gv_buf:
+; The cell buffer: 8 rows of 2 bytes.  (It is the largest thing the placers hand over: the mini map's rows use mp_rowbuf.)
+_mp_buf:
         defs    16
-gv_rowbuf:
-        PUBLIC  _gv_rowbuf
-_gv_rowbuf:
+mp_rowbuf:
+        PUBLIC  _mp_rowbuf
+_mp_rowbuf:
         defs    96
 
-; hl = the cell's address on the screen: gv_buf to the cell
-gv_cell_write:
-_gv_cell_write:
-        ld      de,_gv_buf
+; hl = the cell's address on the screen: mp_buf to the cell
+mp_cell_write:
+_mp_cell_write:
+        ld      de,_mp_buf
         ld      bc,79
         out     ($5c),a
         REPT    7
@@ -50,9 +50,9 @@ _gv_cell_write:
         out     ($5f),a
         ret
 
-; hl = the cell's address on the screen: the cell to gv_buf
-_gv_cell_read:
-        ld      de,_gv_buf
+; hl = the cell's address on the screen: the cell to mp_buf
+_mp_cell_read:
+        ld      de,_mp_buf
         ld      bc,79
         out     ($5c),a
         REPT    7
@@ -74,10 +74,10 @@ _gv_cell_read:
         out     ($5f),a
         ret
 
-; hl = the cell's address on the screen: gv_buf ORed into the cell
-gv_cell_or:
-_gv_cell_or:
-        ld      de,_gv_buf
+; hl = the cell's address on the screen: mp_buf ORed into the cell
+mp_cell_or:
+_mp_cell_or:
+        ld      de,_mp_buf
         ld      bc,79
         out     ($5c),a
         REPT    7
@@ -103,23 +103,23 @@ _gv_cell_or:
         out     ($5f),a
         ret
 
-; hl = the cell's address on the screen: the pixels set in gv_buf (pairs of 11) become pen 1 (01), the others stay
-gv_cell_sprite:
-        PUBLIC  gv_cell_sprite
-        ld      de,_gv_buf
-        ld      bc,78                   ; (gv_sprite_byte steps hl on after both bytes of a row)
+; hl = the cell's address on the screen: the pixels set in mp_buf (pairs of 11) become pen 1 (01), the others stay
+mp_cell_sprite:
+        PUBLIC  mp_cell_sprite
+        ld      de,_mp_buf
+        ld      bc,78                   ; (mp_sprite_byte steps hl on after both bytes of a row)
         out     ($5c),a
         REPT    7
-        call    gv_sprite_byte
-        call    gv_sprite_byte
+        call    mp_sprite_byte
+        call    mp_sprite_byte
         add     hl,bc
         ENDR
-        call    gv_sprite_byte
-        call    gv_sprite_byte
+        call    mp_sprite_byte
+        call    mp_sprite_byte
         out     ($5f),a
         ret
 
-gv_sprite_byte:
+mp_sprite_byte:
         ld      a,(de)
         inc     de
         push    af
@@ -133,8 +133,8 @@ gv_sprite_byte:
         inc     hl
         ret
 
-; void gv_write(uint8_t *screen, const uint8_t *src, uint16_t n) __smallc: n bytes to the screen (src is below $8000 or the stack: not under the plane)
-_gv_write:
+; void mp_write(uint8_t *screen, const uint8_t *src, uint16_t n) __smallc: n bytes to the screen (src is below $8000 or the stack: not under the plane)
+_mp_write:
         ld      hl,2
         add     hl,sp
         ld      c,(hl)
@@ -155,8 +155,8 @@ _gv_write:
         out     ($5f),a
         ret
 
-; void gv_fill(uint8_t v): the whole screen (16000 bytes) to v
-_gv_fill:
+; void mp_fill(uint8_t v): the whole screen (16000 bytes) to v
+_mp_fill:
         ld      a,l
         ld      hl,$8000
         out     ($5c),a                 ; (a is the value: the port takes it too and does not mind)
@@ -248,7 +248,7 @@ pm_att: ld      (hl),$80
 _plat_clear:
 _plat_text_clear:
         ld      hl,0
-        call    _gv_fill
+        call    _mp_fill
         jp      _plat_map_forget
 
 ; daddr: b = column, c = row -> hl = the cell's address on the screen: $8000 + 640 * row + 2 * column.  Keeps b and c; clobbers a, de.

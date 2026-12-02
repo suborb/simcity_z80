@@ -6,10 +6,10 @@
 #include "platform.h"
 
 #ifdef HAVE_TEXT_COLOUR
-extern uint8_t gv_buf[16];
-extern uint8_t gv_rowbuf[];
-extern void gv_cell_read(uint8_t *screen) __z88dk_fastcall;
-extern void gv_cell_write(uint8_t *screen) __z88dk_fastcall;
+extern uint8_t mp_buf[16];
+extern uint8_t mp_rowbuf[];
+extern void mp_cell_read(uint8_t *screen) __z88dk_fastcall;
+extern void mp_cell_write(uint8_t *screen) __z88dk_fastcall;
 
 static const uint8_t pen_of[8] = { 2, 3, 3, 3, 0, 0, 1, 1 };       /* (logical: the physical pen is (it + 2) & 3) */
 
@@ -22,16 +22,16 @@ void plat_text_attr(uint8_t col, uint8_t row, uint8_t n, uint8_t attr)
     uint8_t i, p, bg, v, x;
 
     for (; n; --n, a += 2) {
-        gv_cell_read(a);
-        bg = (uint8_t)(gv_buf[0] >> 6);
+        mp_cell_read(a);
+        bg = (uint8_t)(mp_buf[0] >> 6);
         for (i = 0; i < 16; ++i) {
-            v = gv_buf[i];
+            v = mp_buf[i];
             x = 0;
             for (p = 0; p < 4; ++p)
                 x = (uint8_t)((x << 2) | (((v >> (6 - 2 * p)) & 3) != bg ? ink : paper));
-            gv_buf[i] = x;
+            mp_buf[i] = x;
         }
-        gv_cell_write(a);
+        mp_cell_write(a);
     }
 }
 
