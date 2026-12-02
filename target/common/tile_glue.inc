@@ -10,9 +10,19 @@
 ; The including file defines, before the include:
 ;   MAP_ROW, MAP_ROWS  the map's cell rows: the only ones with a shadow entry
 ;   PICS               the number of pictures in mp_tiles
-;   TG_BYTES           the bytes of a cell: 24 (three planes of eight lines) or
-;                      32 (eight lines of four bytes)
+;   TG_BYTES           the bytes of a cell: 24 (three planes of eight lines),
+;                      32 (eight lines of four bytes) or 16 (eight lines of two)
 ;   TG_MASK            what complements a byte of a cell ($FF; $77 for nibbles)
+;   TG_XTABLE          (optional) 1 if the cursor's cell is the picture with each
+;                      byte xor a byte of the table mp_xor (a byte a picture) and
+;                      not with TG_MASK: the PC-8001mkII swaps a picture's two pens
+;   TG_PLANAR          (optional, default 1) 0 if the target has no cells made up
+;                      of 24 bytes of planes (no mp_draw, mp_pl_go, _mp_planar)
+;   TG_PENS            (optional) 1 if an attribute is two pens, ink in bits 0-1
+;                      and paper in bits 2-3, and the library's pens are those
+;                      xor TG_PENXOR (mp_tile1)
+;   TG_ANYART          (optional) 1 if _plat_put_tile is given art that is not one
+;                      of the PICS pictures too: it is drawn as mp_tile1 does
 ;   TG_PLANES          how mp_planar gets a cell from 24 bytes of planes: 0 they
 ;                      are drawn where they are, 1 mp_expand makes the cell (in
 ;                      mp_cellbuf2), 2 they are copied to mp_cellbuf first (the
@@ -28,6 +38,18 @@
 ; and provides mp_poll if any of the three polls is on (keeps the sound going: the keys too, if the
 ; target looks at them while it draws), mp_tiles and mp_cache, and mp_cellbuf
 ; (TG_BYTES bytes; with TG_EXPAND also mp_cellbuf2).
+        IFNDEF  TG_PLANAR
+        defc    TG_PLANAR = 1
+        ENDIF
+        IFNDEF  TG_XTABLE
+        defc    TG_XTABLE = 0
+        ENDIF
+        IFNDEF  TG_PENS
+        defc    TG_PENS = 0
+        ENDIF
+        IFNDEF  TG_ANYART
+        defc    TG_ANYART = 0
+        ENDIF
         EXTERN  asm_tile16_put, asm_tile16_draw_art, asm_tile_glyph, __tile_vec
         EXTERN  __tile16_shadow, __tile16_cols, __tile16_rows, __tile_ox
         EXTERN  __tile_oy, __tile_wide, asm_tile_backend_install
@@ -56,6 +78,7 @@ mp_tile_init:
         ld      bc,PICS
         jp      __tile_vec + 3
 
+        IF      TG_PLANAR
 ; a = row, b = col, de = a cell (TG_BYTES bytes) drawn in that cell of the
 ; screen.  Uses all but IX.  (mp_draw_buf: the cell is mp_cellbuf.)
         IF      TG_PLANES == 2
@@ -77,6 +100,7 @@ mp_draw:
         ELSE
         jp      asm_tile16_draw_art
         ENDIF
+        ENDIF
 
 ; The engine's draw: de = id (bit 15: the picture complemented, the cursor),
 ; c = x, b = y: the screen's
@@ -93,6 +117,14 @@ mp_td_inv:
         res     7,d
         ld      h,d
         ld      l,e
+        IF      TG_XTABLE
+        push    hl
+        ld      de,mp_xor
+        add     hl,de
+        ld      a,(hl)
+        ld      (mp_cpl_x + 1),a        ; this picture's swap
+        pop     hl
+        ENDIF
         IF      TG_BYTES == 24
         add     hl,hl
         add     hl,hl
@@ -105,8 +137,10 @@ mp_td_inv:
         add     hl,hl
         add     hl,hl
         add     hl,hl
-        add     hl,hl
+        add     hl,hl                   ; 16 * n
+        IF      TG_BYTES == 32
         add     hl,hl                   ; 32 * n
+        ENDIF
         ENDIF
         ld      de,mp_tiles
         add     hl,de
@@ -152,6 +186,14 @@ _plat_put_tile:
         ld      de,_view_tile_art
         or      a
         sbc     hl,de                   ; 8 * n
+        IF      TG_ANYART
+        jr      c,mp_t_other
+        push    hl
+        ld      de,PICS * 8
+        sbc     hl,de
+        pop     hl
+        jr      nc,mp_t_other           ; not one of the pictures
+        ENDIF
         srl     h
         rr      l
         srl     h
@@ -172,7 +214,13 @@ mp_t_id:
         jp      nc,mp_tile_draw
         ld      b,a
         jp      asm_tile16_put          ; de = id, c = x, b = y
+        IF      TG_ANYART
+mp_t_other:
+        pop     af
+        jp      _mp_tile1               ; (the same arguments)
+        ENDIF
 
+        IF      TG_PLANAR
 ; a = row, b = col, c = inverse, de = a cell: drawn in the cell, or its
 ; complement.
 mp_pl_go:
@@ -185,6 +233,7 @@ mp_pl_go:
         pop     af
         ld      de,mp_cellbuf
         jp      mp_draw
+        ENDIF
 
 ; mp_cellbuf = the complement of the TG_BYTES bytes at de (mp_cpl_buf: of
 ; mp_cellbuf itself).  Uses a, b, de, hl.
@@ -197,13 +246,19 @@ mp_cpl:
         ld      b,TG_BYTES
 mp_cpl_lp:
         ld      a,(de)
+        IF      TG_XTABLE
+mp_cpl_x:
+        xor     0
+        ELSE
         xor     TG_MASK
+        ENDIF
         ld      (hl),a
         inc     de
         inc     hl
         djnz    mp_cpl_lp
         ret
 
+        IF      TG_PLANAR
 ; void mp_planar(uint8_t col, uint8_t row, const uint8_t *planes, uint8_t
 ; inverse) __smallc
 ; A cell from 24 bytes: a plane (blue, red, green) of eight lines after another,
@@ -244,6 +299,7 @@ _mp_planar:
         ld      de,mp_cellbuf
         ENDIF
         jp      mp_pl_go
+        ENDIF
 
 ; void mp_tile1(uint8_t col, uint8_t row, const uint8_t *art, uint8_t attr,
 ; uint8_t inverse) __smallc
@@ -260,7 +316,12 @@ _mp_tile1:
         or      a
         call    nz,mp_swap
         ld      a,c
+        IF      TG_PENS
+        and     $0F                     ; the pens
+        xor     TG_PENXOR               ; as the library has them
+        ELSE
         and     $3F                     ; the colours
+        ENDIF
         ld      c,a
         inc     hl
         inc     hl
@@ -276,6 +337,20 @@ _mp_tile1:
 
 ; c = the attribute with ink and paper swapped.  Uses a, b.
 mp_swap:
+        IF      TG_PENS
+        ld      a,c
+        rlca
+        rlca
+        and     $0C
+        ld      b,a                     ; the ink, as paper
+        ld      a,c
+        rrca
+        rrca
+        and     3                       ; the paper, as ink
+        or      b
+        ld      c,a
+        ret
+        ELSE
         ld      a,c
         and     7
         add     a,a
@@ -290,6 +365,7 @@ mp_swap:
         or      b
         ld      c,a
         ret
+        ENDIF
 
 ; A glyph in a cell by the library's glyph slot (the screen's cells: the shadow
 ; is not touched, plat_map_forget says what a popup has covered).

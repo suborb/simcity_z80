@@ -8,7 +8,7 @@ the placer (target/pc6001mk2/plat_pc6001mk2.asm) stores what view_fetch gives it
 
 The land is yellow, the water blue, a residential zone green, a commercial one blue and an industrial one yellow, as in the original, with red for the rest.
 
-Writes assets/map_art_mk2.bin (assets/map_art.bin with the attribute tables of engine/art.asm converted); with --png FILE, a picture of the tiles for a look.
+Writes assets/map_art_mk2.bin (assets/map_art.bin with the attribute tables of engine/art.asm converted) and assets/map_attrs_mk2.bin (those tables alone); with --png FILE, a picture of the tiles for a look.
   usage: tools/make_mk2_assets.py [--png FILE]    (from the repository root)
 """
 import os, sys
@@ -45,6 +45,9 @@ def main():
         art[i] = convert(art[i])
     open(os.path.join(ROOT, 'assets', 'map_art_mk2.bin'), 'wb').write(art)
     print('assets/map_art_mk2.bin:', len(art), 'bytes')
+    # the attribute bytes alone (the last 345), for the PC-8001mkII, which draws its own pictures (engine/art.asm: ART_UNREAD)
+    open(os.path.join(ROOT, 'assets', 'map_attrs_mk2.bin'), 'wb').write(art[2760:2760 + 345])
+    print('assets/map_attrs_mk2.bin: 345 bytes')
     # the tool icons: assets/icons_spec.bin (14 x 4 cells of 8 bytes, then the cells' Spectrum attributes) with the attributes converted
     ic = bytearray(open(os.path.join(ROOT, 'assets', 'icons_spec.bin'), 'rb').read())
     for i in range(448, 504):
