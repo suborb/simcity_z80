@@ -654,7 +654,7 @@ _plat_init:
         ld      hl,mp_tile_draw         ; the draws are ours, which call the library's
         ld      (__tile_vec + 1),hl
         ld      hl,mp_art_draw
-        ld      (__tile_vec + 22),hl
+        ld      (__tile_vec + 19),hl
         ld      hl,mp_tiles             ; tile_art_table(mp_tiles, 0, pictures + the slot)
         ld      de,0
         ld      bc,MP_NTILES

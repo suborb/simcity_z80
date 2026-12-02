@@ -336,7 +336,7 @@ gdraw:  ld      a,b                     ; the library's glyph slot: hl = the gly
         ld      b,c                     ; plat_map_forget says what a popup has covered), a = the pens, ink 1 (bits 0-1) on paper 2 (bits 2-3)
         ld      c,a
         ld      a,TEXT_PENS
-        jp      __tile_vec + 24
+        jp      __tile_vec + 21
 
 ; void plat_put(uint8_t col, uint8_t row, uint8_t ch) __smallc
 _plat_put:

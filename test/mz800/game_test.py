@@ -69,7 +69,7 @@ def main():
     check('evaluation: a text page on blue', sum(q == BLUE for q in p) > 40000 and sum(q == YELLOW for q in p) > 500, set(p))
     # save and load: a city saved to a slot (37 sectors from logical sector 256: cylinder 8, head 1), then loaded from the list
     M = 1000000
-    keys = [key(30 * M, '1'), key(92 * M, 's'), key(98 * M, 'return'), key(106 * M, 't'), key(110 * M, 's'), key(114 * M, 't'), key(120 * M, 'return'),
+    keys = [key(30 * M, '1'), key(94 * M, 's'), key(100 * M, 'return'), key(106 * M, 't'), key(110 * M, 's'), key(114 * M, 't'), key(120 * M, 'return'),
             key(130 * M, 'space'), key(138 * M, 'l'), key(150 * M, 'return')]
     tmp, r = ipl_boot.boot(DISC, 175 * M, ','.join(str(x * M) for x in (128, 148, 170)), {'MZ800_KEYS': ','.join(keys)})
     log = open(os.path.join(tmp, 'fdc_log.txt')).read().splitlines()
